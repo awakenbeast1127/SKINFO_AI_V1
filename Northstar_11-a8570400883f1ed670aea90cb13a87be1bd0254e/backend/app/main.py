@@ -61,9 +61,8 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     skill_gaps = [skill for skill in required_skills if _normalise(skill) not in existing_skills]
     interest_score = min(40, len(matched_interests) * 20)
     goal_score = min(30, len(matched_goals) * 15)
-    skill_score = 15 if known_skills else (8 if not existing_skills else 0)
-    time_score = 10 if signals["weekly_hours"] else 0
-    fit_score = min(100, interest_score + goal_score + skill_score + time_score)
+    skill_score = min(15, len(known_skills) * 5)
+    fit_score = min(100, interest_score + goal_score + skill_score)
     result = dict(item)
     result.update({
         "fitScore": fit_score, "matchedInterests": matched_interests, "matchedGoals": matched_goals,
