@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Tell Northstar about your interests, skills, goals and availability so it can suggest relevant opportunities."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23F59E0B' d='M12 2l2.9 6.9L22 9.7l-5.5 4.8L18.2 22 12 18.3 5.8 22l1.7-7.5L2 9.7l7.1-.8z'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/styles.css" />
+    <link rel="stylesheet" href="/css/onboarding.css" />
+    <title>Northstar | Onboarding</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="container nav" aria-label="Onboarding navigation">
+        <a href="index.html" class="brand" aria-label="Northstar home">
+          <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2l2.9 6.9L22 9.7l-5.5 4.8L18.2 22 12 18.3 5.8 22l1.7-7.5L2 9.7l7.1-.8z" />
+          </svg>
+          <span>Northstar</span>
+        </a>
+        <a href="index.html" class="back-link">Back to home</a>
+      </nav>
+    </header>
+
+    <main class="onboarding-page">
+      <div class="container onboarding-container">
+        <div class="onboarding-intro">
+          <p class="eyebrow eyebrow-dark">Onboarding</p>
+          <h1>Let's get to know you</h1>
+          <p class="intro-lead">
+            Take your time. Items marked <span class="required" aria-hidden="true">*</span> are required;
+            everything else is optional. You can review and change every answer before you finish.
+          </p>
+        </div>
+
+        <section class="progress-section" id="progress-section" aria-label="Onboarding progress">
+          <p class="progress-text" id="progress-text">Step 1 of 4</p>
+          <div
+            class="progress-track"
+            id="progress-bar"
+            role="progressbar"
+            aria-label="Onboarding progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="25"
+          >
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <ol class="progress-steps">
+            <li class="is-current" aria-current="step">
+              <span class="progress-index">1</span>
+              <span class="progress-label">Interests</span>
+            </li>
+            <li>
+              <span class="progress-index">2</span>
+              <span class="progress-label">Skills</span>
+            </li>
+            <li>
+              <span class="progress-index">3</span>
+              <span class="progress-label">Goals</span>
+            </li>
+            <li>
+              <span class="progress-index">4</span>
+              <span class="progress-label">Availability</span>
+            </li>
+          </ol>
+        </section>
+
+        <div class="form-card">
+          <form id="onboarding-form" novalidate>
+            <section class="onboarding-view" data-view="step-1">
+              <h2 class="view-title" tabindex="-1">What are you interested in?</h2>
+              <p class="view-lead">Start with the subjects and areas that spark your curiosity.</p>
+
+              <fieldset class="field-group">
+                <legend class="field-legend">What subjects or fields interest you? <span class="required" aria-hidden="true">*</span></legend>
+                <p class="hint">Select as many as you like, or add your own below.</p>
+                <div class="chip-group" id="interest-chips">
+                  <label class="chip"><input type="checkbox" name="interests" value="Artificial Intelligence" /><span>Artificial Intelligence</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Technology" /><span>Technology</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Entrepreneurship" /><span>Entrepreneurship</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Content Creation" /><span>Content Creation</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Design" /><span>Design</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Finance" /><span>Finance</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Psychology" /><span>Psychology</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Science" /><span>Science</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Writing" /><span>Writing</span></label>
+                  <label class="chip"><input type="checkbox" name="interests" value="Business" /><span>Business</span></label>
+                </div>
+                <div class="custom-add">
+                  <label for="custom-interest">Add your own interest</label>
+                  <div class="custom-add-row">
+                    <input id="custom-interest" type="text" maxlength="40" placeholder="For example: Robotics" autocomplete="off" />
+                    <button type="button" class="btn btn-secondary" id="add-interest-button">Add</button>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div class="field">
+                <label for="industries">Which industries or areas would you like to explore?</label>
+                <p class="hint" id="industries-hint">For example: healthcare, sustainability, gaming.</p>
+                <textarea id="industries" name="industries" rows="3" maxlength="500" aria-describedby="industries-hint"></textarea>
+              </div>
+
+              <div class="field">
+                <label for="activities">What activities do you enjoy?</label>
+                <p class="hint" id="activities-hint">Hobbies, sports, clubs, or anything you do for fun.</p>
+                <textarea id="activities" name="activities" rows="3" maxlength="500" aria-describedby="activities-hint"></textarea>
+              </div>
+            </section>
+
+            <section class="onboarding-view" data-view="step-2" hidden>
+              <h2 class="view-title" tabindex="-1">Your skills and experience</h2>
+              <p class="view-lead">
+                Answer honestly. Beginners are very welcome, and having no projects yet is perfectly fine.
+                Write "none yet" wherever that applies.
+              </p>
+
+              <div class="field">
+                <label for="technicalSkills">Technical skills you already have</label>
+                <p class="hint" id="technical-hint">For example: spreadsheets, Python, HTML, Canva, video editing.</p>
+                <textarea id="technicalSkills" name="technicalSkills" rows="3" maxlength="500" aria-describedby="technical-hint"></textarea>
+              </div>
+
+              <div class="field">
+                <label for="softSkills">Non-technical skills you already have</label>
+                <p class="hint" id="soft-hint">For example: public speaking, teamwork, writing, organising events.</p>
+                <textarea id="softSkills" name="softSkills" rows="3" maxlength="500" aria-describedby="soft-hint"></textarea>
+              </div>
+
+              <div class="field">
+                <label for="projects">Previous projects or practical experience</label>
+                <p class="hint" id="projects-hint">Projects you have built, part-time jobs, or volunteering.</p>
+                <textarea id="projects" name="projects" rows="3" maxlength="500" aria-describedby="projects-hint"></textarea>
+              </div>
+
+              <div class="field">
+                <label for="achievements">Activities, achievements or things you have tried</label>
+                <p class="hint" id="achievements-hint">Competitions, courses, clubs, awards, or anything you have explored.</p>
+                <textarea id="achievements" name="achievements" rows="3" maxlength="500" aria-describedby="achievements-hint"></textarea>
+              </div>
+            </section>
+
+            <section class="onboarding-view" data-view="step-3" hidden>
+              <h2 class="view-title" tabindex="-1">Your goals</h2>
+              <p class="view-lead">Think big, then get specific. Choose everything that applies.</p>
+
+              <fieldset class="field-group">
+                <legend class="field-legend">What would you like to achieve? <span class="required" aria-hidden="true">*</span></legend>
+                <p class="hint">Select all that apply.</p>
+                <div class="chip-group">
+                  <label class="chip"><input type="checkbox" name="goalTypes" value="Build a career" /><span>Build a career</span></label>
+                  <label class="chip"><input type="checkbox" name="goalTypes" value="Start a business" /><span>Start a business</span></label>
+                  <label class="chip"><input type="checkbox" name="goalTypes" value="Create projects" /><span>Create projects</span></label>
+                  <label class="chip"><input type="checkbox" name="goalTypes" value="Earn income" /><span>Earn income</span></label>
+                  <label class="chip"><input type="checkbox" name="goalTypes" value="Explore possibilities" /><span>Explore possibilities</span></label>
+                </div>
+              </fieldset>
+
+              <div class="field">
+                <label for="goalOther">Something else?</label>
+                <p class="hint" id="goal-other-hint">Describe a goal that is not listed above (optional).</p>
+                <input id="goalOther" type="text" name="goalOther" maxlength="120" aria-describedby="goal-other-hint" />
+              </div>
+
+              <div class="field">
+                <label for="shortTermGoals">What are your short-term goals?</label>
+                <p class="hint" id="short-goals-hint">Think about the next 6 to 12 months.</p>
+                <textarea id="shortTermGoals" name="shortTermGoals" rows="3" maxlength="500" aria-describedby="short-goals-hint"></textarea>
+              </div>
+
+              <div class="field">
+                <label for="longTermGoals">What are your longer-term goals?</label>
+                <p class="hint" id="long-goals-hint">Think about the next 2 to 5 years.</p>
+                <textarea id="longTermGoals" name="longTermGoals" rows="3" maxlength="500" aria-describedby="long-goals-hint"></textarea>
+              </div>
+            </section>
+
+            <section class="onboarding-view" data-view="step-4" hidden>
+              <h2 class="view-title" tabindex="-1">Your availability and resources</h2>
+              <p class="view-lead">These answers help Northstar suggest realistic next steps.</p>
+
+              <div class="field">
+                <label for="weekly-hours">How many hours per week can you realistically spend? <span class="required" aria-hidden="true">*</span></label>
+                <p class="hint" id="hours-hint">Enter a whole number from 1 to 80.</p>
+                <input
+                  id="weekly-hours"
+                  type="number"
+                  name="weeklyHours"
+                  min="1"
+                  max="80"
+                  step="1"
+                  inputmode="numeric"
+                  aria-describedby="hours-hint"
+                />
+              </div>
+
+              <fieldset class="field-group">
+                <legend class="field-legend">Do you have a laptop or computer with reliable internet? <span class="required" aria-hidden="true">*</span></legend>
+                <div class="option-list">
+                  <label class="option">
+                    <input type="radio" name="equipment" value="full" />
+                    <span class="option-text">Yes, I have a computer and reliable internet</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="equipment" value="limited" />
+                    <span class="option-text">I have a computer, but my internet is unreliable</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="equipment" value="phone" />
+                    <span class="option-text">I mainly use a phone</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="equipment" value="none" />
+                    <span class="option-text">I have no reliable access right now</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="field-group">
+                <legend class="field-legend">Do you have a budget or financial constraint?</legend>
+                <p class="hint">Optional.</p>
+                <div class="option-list">
+                  <label class="option">
+                    <input type="radio" name="budget" value="none" />
+                    <span class="option-text">No, budget is not a concern</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="budget" value="some" />
+                    <span class="option-text">Some, but I can spend a little</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="budget" value="tight" />
+                    <span class="option-text">Very tight, I need free options</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <div class="field">
+                <label for="limitations">Anything else Northstar should consider?</label>
+                <p class="hint" id="limitations-hint">For example: language, time zone, caring responsibilities, or resources you can count on.</p>
+                <textarea id="limitations" name="limitations" rows="3" maxlength="500" aria-describedby="limitations-hint"></textarea>
+              </div>
+            </section>
+
+            <section class="onboarding-view" data-view="review" hidden>
+              <h2 class="view-title" tabindex="-1">Review your answers</h2>
+              <p class="view-lead">Check everything below. Use Edit to change any section before you continue.</p>
+              <div id="review-list"></div>
+              <div class="review-footer">
+                <button type="button" class="text-button" id="restart-button">Start over</button>
+              </div>
+            </section>
+
+            <div class="form-error" id="form-error" role="alert" hidden></div>
+
+            <div class="form-actions" id="form-actions">
+              <button type="button" class="btn btn-secondary btn-large" id="back-button">Back</button>
+              <button type="submit" class="btn btn-primary btn-large" id="next-button">Continue</button>
+            </div>
+          </form>
+        </div>
+
+        <p class="storage-note">
+          Prototype note: your answers are saved only in this browser, so a refresh will not erase them.
+          They are not sent to a database yet.
+        </p>
+      </div>
+    </main>
+
+    <script type="module" src="/js/onboarding.js"></script>
+  </body>
+</html>
