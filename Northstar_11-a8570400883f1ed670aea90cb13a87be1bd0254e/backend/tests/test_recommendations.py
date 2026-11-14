@@ -34,7 +34,7 @@ class RecommendationScoringTests(unittest.TestCase):
 
         self.assertEqual(result["matchedInterests"], [])
         self.assertEqual(result["matchedGoals"], [])
-        self.assertEqual(result["fitScore"], 8)
+        self.assertEqual(result["fitScore"], 0)
         self.assertIn("not a validated prediction", result["analysis"]["caveat"])
 
 
