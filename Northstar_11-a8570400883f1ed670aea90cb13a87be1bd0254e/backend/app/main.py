@@ -1,30 +1,59 @@
 from __future__ import annotations
 import json
 import os
-from typing import Any
+from typing import Any, Literal
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.research import ResearchProviderError, TavilyResearchProvider
+
 load_dotenv()
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
 
-app = FastAPI(title="Skinfo AI API", description="Profile-aware opportunity analysis and pathway planning.", version=APP_VERSION)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["*"])
+RESEARCH_ENABLED = os.getenv("RESEARCH_ENABLED", "false").lower() == "true"
+RESEARCH_PROVIDER = os.getenv("RESEARCH_PROVIDER", "tavily").strip().lower()
+RESEARCH_API_KEY = os.getenv("RESEARCH_API_KEY", "").strip()
+RESEARCH_BASE_URL = os.getenv("RESEARCH_BASE_URL", "https://api.tavily.com").rstrip("/")
+RESEARCH_TIMEOUT = float(os.getenv("RESEARCH_TIMEOUT_SECONDS", "25"))
+
+app = FastAPI(title="Skinfo AI API", description="Profile-aware opportunity analysis and evidence-backed research.", version=APP_VERSION)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
 
 class RecommendationRequest(BaseModel):
     profile: dict[str, Any] = Field(default_factory=dict)
     opportunities: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
 
+
+class ResearchRequest(BaseModel):
+    query: str = Field(min_length=8, max_length=400)
+    max_results: int = Field(default=5, ge=1, le=8)
+    topic: Literal["general", "news", "finance"] = "general"
+    time_range: Literal["day", "week", "month", "year"] | None = None
+
+
 def _normalise(value: Any) -> str:
     return str(value or "").strip().casefold()
+
 
 def _as_list(value: Any) -> list[str]:
     if isinstance(value, list):
@@ -32,6 +61,7 @@ def _as_list(value: Any) -> list[str]:
     if isinstance(value, str) and value.strip():
         return [part.strip() for part in value.split(",") if part.strip()]
     return []
+
 
 def _profile_signals(profile: dict[str, Any]) -> dict[str, Any]:
     return {
@@ -47,6 +77,7 @@ def _profile_signals(profile: dict[str, Any]) -> dict[str, Any]:
         "budget": str(profile.get("budget") or ""),
         "limitations": str(profile.get("limitations") or ""),
     }
+
 
 def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[str, Any]:
     interest_tags = _as_list(item.get("interestTags"))
@@ -75,6 +106,7 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         },
     })
     return result
+
 
 async def _llm_enrich(profile: dict[str, Any], ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not (LLM_ENABLED and LLM_API_KEY and LLM_MODEL):
@@ -110,10 +142,20 @@ async def _llm_enrich(profile: dict[str, Any], ranked: list[dict[str, Any]]) -> 
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
         return ranked
 
+
 @app.get("/api/v1/health")
 async def health() -> dict[str, Any]:
-    configured = bool(LLM_ENABLED and LLM_API_KEY and LLM_MODEL)
-    return {"status": "ok", "version": APP_VERSION, "llmConfigured": configured, "mode": "llm-assisted" if configured else "transparent-rules"}
+    llm_configured = bool(LLM_ENABLED and LLM_API_KEY and LLM_MODEL)
+    research_configured = bool(RESEARCH_ENABLED and RESEARCH_PROVIDER == "tavily" and RESEARCH_API_KEY)
+    return {
+        "status": "ok",
+        "version": APP_VERSION,
+        "llmConfigured": llm_configured,
+        "researchConfigured": research_configured,
+        "researchProvider": RESEARCH_PROVIDER if research_configured else None,
+        "mode": "llm-assisted" if llm_configured else "transparent-rules",
+    }
+
 
 @app.post("/api/v1/recommendations")
 async def recommendations(request: RecommendationRequest) -> dict[str, Any]:
@@ -125,6 +167,50 @@ async def recommendations(request: RecommendationRequest) -> dict[str, Any]:
     ranked = await _llm_enrich(request.profile, ranked)
     return {
         "mode": "llm-assisted" if LLM_ENABLED and LLM_API_KEY and LLM_MODEL else "transparent-rules",
-        "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this milestone.",
+        "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this recommendation response.",
         "recommendations": ranked,
+    }
+
+
+@app.post("/api/v1/research/search")
+async def research_search(request: ResearchRequest) -> dict[str, Any]:
+    if not RESEARCH_ENABLED or not RESEARCH_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Live research is not configured. Set RESEARCH_ENABLED=true and add a server-side RESEARCH_API_KEY.",
+        )
+    if RESEARCH_PROVIDER != "tavily":
+        raise HTTPException(status_code=503, detail=f"Unsupported research provider: {RESEARCH_PROVIDER}")
+
+    provider = TavilyResearchProvider(
+        api_key=RESEARCH_API_KEY,
+        base_url=RESEARCH_BASE_URL,
+        timeout=RESEARCH_TIMEOUT,
+    )
+    try:
+        sources = await provider.search(
+            query=request.query,
+            max_results=request.max_results,
+            topic=request.topic,
+            time_range=request.time_range,
+        )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="The research provider timed out. Try again shortly.")
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (401, 403):
+            detail = "The research provider rejected the API key. Check RESEARCH_API_KEY."
+        elif exc.response.status_code == 429:
+            detail = "The research provider rate limit or quota was reached. Check your provider usage."
+        else:
+            detail = f"The research provider returned HTTP {exc.response.status_code}."
+        raise HTTPException(status_code=502, detail=detail)
+    except (httpx.HTTPError, ResearchProviderError):
+        raise HTTPException(status_code=502, detail="The research provider could not complete this search.")
+
+    return {
+        "status": "ok",
+        "provider": RESEARCH_PROVIDER,
+        "query": request.query,
+        "sources": sources,
+        "evidence_note": "These are retrieved source snippets, not verified conclusions. Claims about demand, competition, revenue or career outcomes require further source review and cross-checking.",
     }
