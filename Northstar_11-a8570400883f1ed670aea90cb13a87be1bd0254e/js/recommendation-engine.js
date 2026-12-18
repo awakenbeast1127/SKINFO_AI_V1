@@ -1,7 +1,7 @@
 
 
 /**
- * Northstar Recommendation Engine — Version 2
+ * Skinfo AI Local Recommendation Engine — Version 2
  *
  * Ranks opportunities using:
  * 1. Interest alignment

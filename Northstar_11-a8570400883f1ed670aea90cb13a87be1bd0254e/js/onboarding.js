@@ -104,7 +104,7 @@ function findStepProblem() {
 
   if (draft.view === 'step-1' && answers.interests.length === 0) {
     return {
-      message: 'Choose at least one interest so Northstar knows where to start.',
+      message: 'Choose at least one interest so Skinfo AI knows where to start.',
       field: interestChips.querySelector('input'),
     };
   }

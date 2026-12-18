@@ -1,4 +1,5 @@
-export const PROFILE_STORAGE_KEY = 'northstar.onboarding.draft';
+export const LEGACY_PROFILE_STORAGE_KEY = 'northstar.onboarding.draft';
+export const PROFILE_STORAGE_KEY = 'skinfo.onboarding.draft';
 export const ONBOARDING_VIEWS = ['step-1', 'step-2', 'step-3', 'step-4', 'review'];
 
 export const ANSWER_DEFAULTS = {
@@ -52,15 +53,7 @@ function mergeAnswers(saved) {
   return merged;
 }
 
-// Returns null when nothing usable is saved, so callers can show an empty or error state.
-export function readProfileDraft() {
-  let saved;
-  try {
-    saved = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY));
-  } catch {
-    return null;
-  }
-
+function normalizeDraft(saved) {
   if (!saved || typeof saved !== 'object') return null;
 
   return {
@@ -72,18 +65,56 @@ export function readProfileDraft() {
   };
 }
 
-// Storage can be unavailable (for example in some private browsing modes); the app still works for the visit.
-export function saveProfileDraft(draft) {
+function parseStoredDraft(storage, key) {
   try {
-    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(draft));
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    return normalizeDraft(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function getDefaultStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Returns null when nothing usable is saved, so callers can show an empty or error state.
+export function readProfileDraft(storage = undefined) {
+  const target = storage === undefined ? getDefaultStorage() : storage;
+  if (!target) return null;
+
+  const current = parseStoredDraft(target, PROFILE_STORAGE_KEY);
+  if (current) return current;
+
+  const legacy = parseStoredDraft(target, LEGACY_PROFILE_STORAGE_KEY);
+  if (legacy) {
+    saveProfileDraft(legacy, target);
+    return legacy;
+  }
+
+  return null;
+}
+
+// Storage can be unavailable (for example in some private browsing modes); the app still works for the visit.
+export function saveProfileDraft(draft, storage = undefined) {
+  try {
+    const target = storage === undefined ? getDefaultStorage() : storage;
+    target?.setItem(PROFILE_STORAGE_KEY, JSON.stringify(draft));
   } catch {
     // Ignored on purpose: answers simply won't survive a refresh.
   }
 }
 
-export function clearProfileDraft() {
+export function clearProfileDraft(storage = undefined) {
   try {
-    localStorage.removeItem(PROFILE_STORAGE_KEY);
+    const target = storage === undefined ? getDefaultStorage() : storage;
+    target?.removeItem(PROFILE_STORAGE_KEY);
+    target?.removeItem(LEGACY_PROFILE_STORAGE_KEY);
   } catch {
     // Ignored on purpose: there is nothing saved to remove.
   }

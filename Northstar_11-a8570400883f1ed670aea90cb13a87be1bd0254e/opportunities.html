@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Explore sample opportunity directions based on the profile you shared with Northstar."
+      content="Explore opportunity directions based on the profile you shared with Skinfo AI."
     />
     <link
       rel="icon"
@@ -19,16 +19,16 @@
     />
     <link rel="stylesheet" href="/css/styles.css" />
     <link rel="stylesheet" href="/css/opportunities.css" />
-    <title>Northstar | Opportunity Discovery</title>
+    <title>Skinfo AI | Opportunity Discovery</title>
   </head>
   <body>
     <header class="site-header">
       <nav class="container nav" aria-label="Discovery navigation">
-        <a href="index.html" class="brand" aria-label="Northstar home">
+        <a href="index.html" class="brand" aria-label="Skinfo AI home">
           <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 2l2.9 6.9L22 9.7l-5.5 4.8L18.2 22 12 18.3 5.8 22l1.7-7.5L2 9.7l7.1-.8z" />
           </svg>
-          <span>Northstar</span>
+          <span>Skinfo AI</span>
         </a>
         <a href="onboarding.html" class="back-link">Back to onboarding</a>
       </nav>
@@ -40,7 +40,7 @@
           <p class="eyebrow eyebrow-dark">Opportunity discovery</p>
           <h1>Your next direction starts here.</h1>
           <p class="lead">
-            Northstar helps you explore possible careers, technologies and businesses, understand what each
+            Skinfo AI helps you explore possible careers, technologies and businesses, understand what each
             area involves, and find practical ways to get started.
           </p>
         </section>
@@ -56,10 +56,11 @@
         <section class="panel" aria-labelledby="directions-title">
           <div class="panel-header">
             <h2 id="directions-title">Directions to explore</h2>
+            <p class="service-status" id="service-status" aria-live="polite"></p>
           </div>
-          <div class="sample-notice" role="note">
-            <strong>Sample opportunities for this prototype.</strong>
-            These are illustrative examples written for the demo. They are not personalised AI recommendations.
+          <div class="sample-notice" id="api-mode-notice" role="note">
+            <strong>Sample directions — local preview mode.</strong>
+            Showing illustrative sample directions ranked in your browser. Connecting to the Skinfo AI backend adds skill-gap and constraint-aware analysis.
           </div>
           <div class="selection-status" id="selection-status" aria-live="polite"></div>
           <div id="opportunity-list" class="opportunity-grid"></div>

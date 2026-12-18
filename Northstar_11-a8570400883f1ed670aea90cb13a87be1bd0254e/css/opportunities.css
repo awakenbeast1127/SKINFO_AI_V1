@@ -113,9 +113,38 @@
   line-height: 1.6;
 }
 
+.sample-notice.is-api-active {
+  background: var(--primary-50);
+  border-color: var(--primary-100);
+}
+
 .sample-notice strong {
   display: block;
   margin-bottom: 4px;
+}
+
+.service-status {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--secondary-100);
+  color: var(--neutral-700);
+}
+
+.service-status:empty {
+  display: none;
+}
+
+.service-status.is-online {
+  background: var(--success-100);
+  color: var(--success-700);
+}
+
+.service-status.is-offline {
+  background: var(--warning-100);
+  color: var(--secondary-900);
 }
 
 /* =========================================
@@ -248,7 +277,8 @@
 }
 
 .sample-tag,
-.selected-badge {
+.selected-badge,
+.fit-score {
   display: inline-flex;
   align-items: center;
   padding: 5px 12px;
@@ -266,6 +296,11 @@
 .selected-badge {
   background: var(--success-100);
   color: var(--success-700);
+}
+
+.fit-score {
+  background: var(--primary-100);
+  color: var(--primary-900);
 }
 
 /* =========================================

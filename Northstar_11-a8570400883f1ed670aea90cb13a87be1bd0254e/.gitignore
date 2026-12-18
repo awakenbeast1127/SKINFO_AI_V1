@@ -1,3 +1,4 @@
+
 # Logs
 logs
 *.log
@@ -6,10 +7,13 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+
+# Dependencies and build output
 node_modules
 dist
 dist-ssr
 *.local
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -20,13 +24,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-# Environment secrets
+
+# Python / local secrets
 .env
 .env.*
 !.env.example
-# Local archives
-*.zip
-*.zip.zip
-# Python generated files
 __pycache__/
 *.py[cod]
+.venv/
+
+# Local backup archives
+*.zip
+*.zip.zip
