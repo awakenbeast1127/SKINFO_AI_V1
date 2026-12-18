@@ -168,6 +168,18 @@ function createOpportunityDetails(opportunity) {
     createDetailBlock('Try this experiment', createElement('p', '', opportunity.experiment))
   );
 
+  if (opportunity.analysis) {
+    body.append(
+      createDetailBlock('Skinfo AI assessment', createElement('p', '', opportunity.analysis.summary))
+    );
+    if (Array.isArray(opportunity.analysis.nextSteps) && opportunity.analysis.nextSteps.length > 0) {
+      body.append(createDetailBlock('Suggested next steps', createList(opportunity.analysis.nextSteps, 'plain-list')));
+    }
+    if (opportunity.analysis.caveat) {
+      body.append(createDetailBlock('Important context', createElement('p', '', opportunity.analysis.caveat)));
+    }
+  }
+
   details.append(body);
   return details;
 }
@@ -257,18 +269,42 @@ function setSelectedId(id) {
 }
 
 const draft = readProfileDraft();
+const profileAnswers = draft?.answers ?? {};
+const profileInterests = profileAnswers.interests ?? [];
+const profileGoals = profileAnswers.goalTypes ?? [];
 
-const profileInterests = draft?.answers.interests ?? [];
-const profileGoals = draft?.answers.goalTypes ?? [];
-// Generate personalized opportunity rankings.
-const rankedOpportunities = rankOpportunities(
-  opportunities,
-  profileInterests,
-   profileGoals
-
-
-);
+// Keep the existing local engine as a resilient fallback when the API is offline.
+let rankedOpportunities = rankOpportunities(opportunities, profileInterests, profileGoals);
 
 renderSnapshot(draft);
 renderSelectionStatus();
 renderOpportunityCards(profileInterests);
+
+async function loadAiRecommendations() {
+  if (!draft || opportunities.length === 0) return;
+
+  try {
+    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+    const response = await fetch(`${apiBaseUrl}/api/v1/recommendations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: profileAnswers, opportunities }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Recommendation API returned ${response.status}`);
+    }
+
+    const result = await response.json();
+    if (!Array.isArray(result.recommendations)) {
+      throw new Error('Recommendation API returned an invalid response');
+    }
+
+    rankedOpportunities = result.recommendations;
+    renderOpportunityCards(profileInterests);
+  } catch (error) {
+    console.warn('Skinfo AI API unavailable; using local recommendations instead.', error);
+  }
+}
+
+loadAiRecommendations();
