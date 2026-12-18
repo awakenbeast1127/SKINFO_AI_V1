@@ -9,6 +9,7 @@ const apiProxy = {
 };
 
 export default defineConfig({
+  base: '/SKINFO_AI_V1/',
   server: {
     proxy: apiProxy,
   },
