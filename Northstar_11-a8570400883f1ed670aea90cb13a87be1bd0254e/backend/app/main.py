@@ -76,9 +76,12 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     })
     return result
 
-async def _llm_enrich(profile: dict[str, Any], ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def _llm_enrich(
+    profile: dict[str, Any],
+    ranked: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], bool]:
     if not (LLM_ENABLED and LLM_API_KEY and LLM_MODEL):
-        return ranked
+        return ranked, False
     compact_items = [{"id": x.get("id"), "title": x.get("title"), "description": x.get("description"), "skills": x.get("skills", []), "matchedInterests": x.get("matchedInterests", []), "matchedGoals": x.get("matchedGoals", []), "skillGaps": x.get("skillGaps", []), "fitScore": x.get("fitScore")} for x in ranked]
     prompt = {
         "profile": _profile_signals(profile), "opportunities": compact_items,
@@ -106,9 +109,9 @@ async def _llm_enrich(profile: dict[str, Any], ranked: list[dict[str, Any]]) -> 
                         "caveat": str(analysis.get("caveat") or item["analysis"]["caveat"]),
                     }
                 enriched.append(item)
-            return enriched
+            return enriched, True
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
-        return ranked
+        return ranked, False
 
 @app.get("/api/v1/health")
 async def health() -> dict[str, Any]:
@@ -122,9 +125,9 @@ async def recommendations(request: RecommendationRequest) -> dict[str, Any]:
     signals = _profile_signals(request.profile)
     ranked = [_score_opportunity(item, signals) for item in request.opportunities]
     ranked.sort(key=lambda item: item["fitScore"], reverse=True)
-    ranked = await _llm_enrich(request.profile, ranked)
+    ranked, llm_used = await _llm_enrich(request.profile, ranked)
     return {
-        "mode": "llm-assisted" if LLM_ENABLED and LLM_API_KEY and LLM_MODEL else "transparent-rules",
+        "mode": "llm-assisted" if llm_used else "transparent-rules",
         "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this milestone.",
         "recommendations": ranked,
     }
