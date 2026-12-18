@@ -29,25 +29,22 @@ Never put provider keys in frontend JavaScript, commit a real `.env`, or paste a
 - `GET /api/v1/health` — reports whether optional LLM and research settings are configured (never returns keys).
 - `POST /api/v1/recommendations` — profile-aware heuristic ranking with optional LLM explanation.
 - `POST /api/v1/research/search` — retrieves source records for a supplied research query.
+- `POST /api/v1/research/evaluate` — independently assesses source metadata, categories, preliminary claim matches, and research gaps.
 
-Example research request:
+## Evidence pipeline rules
 
-```json
-{
-  "query": "2026 AI workflow automation opportunities for small businesses",
-  "max_results": 5,
-  "topic": "general",
-  "time_range": "year"
-}
-```
+- Sources are research leads, not verified conclusions.
+- `market_demand` is only assigned when a candidate demand phrase is accompanied by an observable empirical cue, such as a contextual adoption percentage, a quantified market/economic indicator, or survey/study reporting tied to a demand subject. Phrases such as “market opportunity” or “demand for” alone are not enough.
+- Customer-problem, competitor, and emerging-trend categories use transparent phrase/word-boundary signals. A category match is a retrieval aid, not proof that the claim is true.
+- Promotional rankings and vendor claims are flagged with an epistemic caveat.
+- Metadata completeness and domain/date traceability are kept separate from factual confidence. Factual confidence remains `not_assessed`; Tavily's score is query relevance, not credibility or truth.
+- Claim corroboration is conservative and lexical. A shared specific claim phrase or a matching metric with shared context may produce `preliminarily_corroborated` across distinct domains. Generic or specific vocabulary overlap without a matching claim is kept in `topic_overlaps`.
+- Same-organization subdomains and syndicated/near-duplicate content do not count as independent corroboration. URL tracking parameters and trailing slashes are canonicalized for duplicate checks.
+- Negation is excluded from positive content-token matching and obvious opposite polarity is not treated as corroboration. This simple heuristic does not understand nuanced language, paraphrases, or all contradictions.
 
-The search endpoint returns a title, URL, snippet, provider relevance score when supplied, publication date when supplied, and source domain.
+## Important limitations
 
-## Important evidence rules
-
-Search results are leads, not verified conclusions. A provider relevance score is not a truth score. Skinfo AI must not treat snippets alone as proof of market demand, competitor strength, salary, revenue, or career outcomes. Future analysis should cross-check independent sources, retain publication dates and citations, distinguish sourced facts from inference, and state uncertainty.
-
-This milestone deliberately exposes research as a separate endpoint. It does not yet automatically run searches for every opportunity or combine search results with the LLM. That integration should follow after the provider endpoint is configured and tested, to avoid silently making paid searches or presenting unverified claims as facts.
+The evidence pipeline does not inspect full articles, validate survey methodology, establish source credibility, or prove semantic agreement. Snippets can omit context. Human review and independent primary-source verification remain necessary. The research endpoint is currently separate from the frontend and recommendation pipeline; it does not automatically perform searches for every opportunity.
 
 ## Tests
 

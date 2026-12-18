@@ -1,13 +1,16 @@
 import { BUDGET_OPTIONS, EQUIPMENT_OPTIONS, readProfileDraft } from './profile-storage.js';
 import { SAMPLE_OPPORTUNITIES } from './opportunity-data.js';
 import { rankOpportunities } from './recommendation-engine.js';
+import { getHealth, getRecommendations } from './api.js';
 
-
-const SELECTION_STORAGE_KEY = 'northstar.discovery.selection';
+const LEGACY_SELECTION_STORAGE_KEY = 'northstar.discovery.selection';
+const SELECTION_STORAGE_KEY = 'skinfo.discovery.selection';
 const TEXT_FIELDS = ['id', 'title', 'description', 'whyExplore', 'experiment'];
 const LIST_FIELDS = ['skills', 'paths', 'interestTags'];
 
 const snapshotContainer = document.querySelector('#snapshot');
+const serviceStatus = document.querySelector('#service-status');
+const apiModeNotice = document.querySelector('#api-mode-notice');
 const selectionStatus = document.querySelector('#selection-status');
 const opportunityList = document.querySelector('#opportunity-list');
 
@@ -126,29 +129,60 @@ function renderSnapshot(draft) {
   snapshotContainer.replaceChildren(...sections.map(createSnapshotCard));
 }
 
-function readSelectedId() {
+function getAvailableOpportunities() {
+  return Array.isArray(rankedOpportunities) && rankedOpportunities.length > 0
+    ? rankedOpportunities
+    : opportunities;
+}
+
+function getSafeStorage() {
   try {
-    const saved = JSON.parse(localStorage.getItem(SELECTION_STORAGE_KEY));
-    const id = saved?.opportunityId;
-    return opportunities.some((item) => item.id === id) ? id : null;
+    return globalThis.localStorage ?? null;
   } catch {
     return null;
   }
 }
 
+function readSelectionRecord(key) {
+  try {
+    const storage = getSafeStorage();
+    if (!storage) return null;
+    const saved = JSON.parse(storage.getItem(key));
+    const id = saved?.opportunityId;
+    return typeof id === 'string' && id.trim() ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSelectedId() {
+  const current = readSelectionRecord(SELECTION_STORAGE_KEY);
+  const candidate = current ?? readSelectionRecord(LEGACY_SELECTION_STORAGE_KEY);
+  if (!candidate) return null;
+
+  const isKnown = getAvailableOpportunities().some((item) => item.id === candidate);
+  if (!isKnown) return null;
+  if (!current) writeSelectedId(candidate);
+  return candidate;
+}
+
 function writeSelectedId(id) {
   try {
+    const storage = getSafeStorage();
+    if (!storage) return;
     if (id) {
-      localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ opportunityId: id }));
+      storage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ opportunityId: id }));
     } else {
-      localStorage.removeItem(SELECTION_STORAGE_KEY);
+      storage.removeItem(SELECTION_STORAGE_KEY);
+      storage.removeItem(LEGACY_SELECTION_STORAGE_KEY);
     }
   } catch {
     // Ignored on purpose: the selection will not survive a refresh.
   }
 }
 
-let selectedId = readSelectedId();
+let rankedOpportunities = [];
+let selectedId = null;
 
 function createDetailBlock(title, content) {
   const block = createElement('section', 'detail-block');
@@ -169,6 +203,68 @@ function createOpportunityDetails(opportunity) {
   );
 
   if (opportunity.analysis) {
+    if (Array.isArray(opportunity.analysis.strengths) && opportunity.analysis.strengths.length > 0) {
+      body.append(
+        createDetailBlock(
+          'Why this fits your profile',
+          createList(opportunity.analysis.strengths, 'plain-list')
+        )
+      );
+    }
+
+    if (Array.isArray(opportunity.knownSkills) && opportunity.knownSkills.length > 0) {
+      body.append(
+        createDetailBlock(
+          'Skills you already have',
+          createList(opportunity.knownSkills, 'plain-list')
+        )
+      );
+    }
+
+    if (Array.isArray(opportunity.skillGaps) && opportunity.skillGaps.length > 0) {
+      body.append(
+        createDetailBlock(
+          'Skills to develop',
+          createList(opportunity.skillGaps, 'plain-list')
+        )
+      );
+    }
+
+    if (opportunity.scoreBreakdown && typeof opportunity.scoreBreakdown === 'object') {
+      const profileFitLabels = [
+        ['interestAlignment', 'Interest fit'],
+        ['goalAlignment', 'Goal fit'],
+        ['skillAlignment', 'Skill fit'],
+      ];
+      const feasibilityLabels = [
+        ['resourceCompatibility', 'Resource fit'],
+        ['timeFeasibility', 'Time feasibility'],
+      ];
+      const formatLines = (pairs) =>
+        pairs
+          .map(([key, label]) => {
+            const dim = opportunity.scoreBreakdown[key];
+            if (!dim || typeof dim !== 'object') return null;
+            const ratio = dim.max > 0 ? `${dim.score}/${dim.max}` : 'not scored';
+            return `${label}: ${ratio} — ${dim.detail}`;
+          })
+          .filter(Boolean);
+
+      const profileLines = formatLines(profileFitLabels);
+      const feasibilityLines = formatLines(feasibilityLabels);
+      if (profileLines.length > 0) {
+        const container = createElement('div');
+        if (opportunity.scoringMeta?.explanation) {
+          container.append(createElement('p', '', opportunity.scoringMeta.explanation));
+        }
+        container.append(createList(profileLines, 'plain-list'));
+        body.append(createDetailBlock('Profile fit breakdown', container));
+      }
+      if (feasibilityLines.length > 0) {
+        body.append(createDetailBlock('Execution feasibility (separate)', createList(feasibilityLines, 'plain-list')));
+      }
+    }
+
     body.append(
       createDetailBlock('Skinfo AI assessment', createElement('p', '', opportunity.analysis.summary))
     );
@@ -191,30 +287,38 @@ function createOpportunityCard(opportunity, profileInterests) {
   const tags = createElement('div', 'card-tags');
   tags.append(createElement('span', 'sample-tag', 'Sample direction'));
   if (isSelected) tags.append(createElement('span', 'selected-badge', 'Selected'));
+  if (Number.isFinite(opportunity.fitScore)) {
+  tags.append(
+    createElement('span', 'fit-score', `${opportunity.fitScore}% match`)
+  );
+}
 
   card.append(tags, createElement('h3', '', opportunity.title), createElement('p', 'card-description', opportunity.description));
 
- // Display matching interests.
-if (opportunity.matchedInterests.length > 0) {
+
+const matchedInterests = opportunity.matchedInterests ?? [];
+const matchedGoals = opportunity.matchedGoals ?? [];
+
+if (matchedInterests.length > 0) {
   card.append(
     createElement(
       'p',
       'interest-link',
-      `Connects to your interests: ${opportunity.matchedInterests.join(', ')}`
+      `Connects to your interests: ${matchedInterests.join(', ')}`
     )
   );
 }
 
-// Display matching goals.
-if (opportunity.matchedGoals.length > 0) {
+if (matchedGoals.length > 0) {
   card.append(
     createElement(
       'p',
       'interest-link',
-      `Supports your goals: ${opportunity.matchedGoals.join(', ')}`
+      `Supports your goals: ${matchedGoals.join(', ')}`
     )
   );
 }
+
 
   const selectButton = createElement('button', 'btn btn-select', 'Explore this direction');
   selectButton.type = 'button';
@@ -226,7 +330,7 @@ if (opportunity.matchedGoals.length > 0) {
 }
 
 function renderSelectionStatus() {
-  const selected = opportunities.find((item) => item.id === selectedId);
+  const selected = getAvailableOpportunities().find((item) => item.id === selectedId);
 
   if (!selected) {
     selectionStatus.replaceChildren(
@@ -245,19 +349,60 @@ function renderSelectionStatus() {
   selectionStatus.replaceChildren(message, clearButton);
 }
 
+function updateModeNotice(mode, disclaimer) {
+  if (!apiModeNotice) return;
+
+  const modeLabels = {
+    'llm-assisted': 'Skinfo AI recommendations — LLM-assisted analysis',
+    'transparent-rules': 'Skinfo AI recommendations — deterministic rules mode',
+    'local-fallback': 'Sample directions — offline browser fallback',
+  };
+
+  const defaultDisclaimers = {
+    'llm-assisted':
+      'Recommendations are exploratory suggestions with LLM-assisted explanations, not guarantees. Market research and source verification are not included.',
+    'transparent-rules':
+      'Recommendations are exploratory suggestions ranked using transparent deterministic rules. Market research and source verification are not included.',
+    'local-fallback':
+      'Recommendations are exploratory suggestions ranked in your browser because the backend API is unreachable.',
+  };
+
+  const title = modeLabels[mode] ?? modeLabels['local-fallback'];
+  const cleanDisclaimer = typeof disclaimer === 'string' ? disclaimer.trim() : '';
+  const bodyText = cleanDisclaimer || defaultDisclaimers[mode] || defaultDisclaimers['local-fallback'];
+
+  apiModeNotice.classList.toggle('is-api-active', mode === 'llm-assisted' || mode === 'transparent-rules');
+  apiModeNotice.replaceChildren(createElement('strong', '', title), document.createTextNode(bodyText));
+}
+
+function renderServiceStatus({ ok, researchConfigured, mode }) {
+  if (!serviceStatus) return;
+
+  if (!ok) {
+    serviceStatus.className = 'service-status is-offline';
+    serviceStatus.textContent = 'Backend offline — using local browser ranking';
+    return;
+  }
+
+  const researchLabel = researchConfigured ? 'live research ready' : 'live research off';
+  serviceStatus.className = 'service-status is-online';
+  serviceStatus.textContent = `Backend connected (${mode}; ${researchLabel})`;
+}
+
 function renderOpportunityCards(profileInterests) {
-  if (opportunities.length === 0) {
+  const currentList = getAvailableOpportunities();
+  if (currentList.length === 0) {
     opportunityList.replaceChildren(
       createStateMessage(
         'Sample directions are unavailable',
         'The sample opportunities could not be loaded. Please refresh the page to try again.'
       )
-    )
+    );
     return;
   }
 
   opportunityList.replaceChildren(
-    ...rankedOpportunities.map((opportunity) => createOpportunityCard(opportunity, profileInterests))
+    ...currentList.map((opportunity) => createOpportunityCard(opportunity, profileInterests))
   );
 }
 
@@ -271,40 +416,60 @@ function setSelectedId(id) {
 const draft = readProfileDraft();
 const profileAnswers = draft?.answers ?? {};
 const profileInterests = profileAnswers.interests ?? [];
-const profileGoals = profileAnswers.goalTypes ?? [];
+const profileGoals = [
+  ...(Array.isArray(profileAnswers.goalTypes) ? profileAnswers.goalTypes : []),
+  ...(typeof profileAnswers.goalOther === 'string' && profileAnswers.goalOther.trim()
+    ? [profileAnswers.goalOther.trim()]
+    : []),
+];
 
 // Keep the existing local engine as a resilient fallback when the API is offline.
-let rankedOpportunities = rankOpportunities(opportunities, profileInterests, profileGoals);
+rankedOpportunities = rankOpportunities(opportunities, profileInterests, profileGoals);
+selectedId = readSelectedId();
 
 renderSnapshot(draft);
 renderSelectionStatus();
 renderOpportunityCards(profileInterests);
 
-async function loadAiRecommendations() {
-  if (!draft || opportunities.length === 0) return;
-
+async function loadBackendHealth() {
   try {
-    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
-    const response = await fetch(`${apiBaseUrl}/api/v1/recommendations`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile: profileAnswers, opportunities }),
+    const status = await getHealth();
+    renderServiceStatus({
+      ok: status?.status === 'ok',
+      researchConfigured: Boolean(status?.researchConfigured),
+      mode: status?.mode ?? 'transparent-rules',
     });
+  } catch (error) {
+    console.warn('Skinfo AI health check failed; continuing independently.', error);
+    renderServiceStatus({ ok: false });
+  }
+}
 
-    if (!response.ok) {
-      throw new Error(`Recommendation API returned ${response.status}`);
-    }
+async function loadAiRecommendations() {
+  try {
+    const profile = {
+      ...profileAnswers,
+      customInterests: draft?.customInterests ?? [],
+    };
 
-    const result = await response.json();
+    const result = await getRecommendations(profile, opportunities);
+
     if (!Array.isArray(result.recommendations)) {
       throw new Error('Recommendation API returned an invalid response');
     }
 
     rankedOpportunities = result.recommendations;
+    selectedId = readSelectedId();
+    updateModeNotice(result.mode, result.disclaimer);
+    renderSelectionStatus();
     renderOpportunityCards(profileInterests);
   } catch (error) {
-    console.warn('Skinfo AI API unavailable; using local recommendations instead.', error);
+    console.warn(
+      'Skinfo AI API unavailable; using local recommendations instead.',
+      error
+    );
+    updateModeNotice('local-fallback');
   }
 }
 
-loadAiRecommendations();
+void Promise.allSettled([loadBackendHealth(), loadAiRecommendations()]);

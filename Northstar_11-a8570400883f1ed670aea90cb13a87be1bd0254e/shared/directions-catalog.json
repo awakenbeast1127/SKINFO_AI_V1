@@ -1,0 +1,314 @@
+[
+  {
+    "id": "ai-productivity-tools",
+    "domainCluster": "ai-workflows",
+    "title": "AI-powered productivity tools",
+    "description": "Tools that help people plan, write and organise everyday work faster by using AI assistants inside familiar workflows.",
+    "whyExplore": "AI assistants are changing how routine work gets done, so understanding how they fit into daily tasks is a useful place to start.",
+    "skills": ["Prompt writing", "Basic automation", "User research", "Spreadsheet logic"],
+    "paths": [
+      "Productivity consultant for small teams",
+      "Product assistant at a software startup",
+      "Builder of internal tools for a student society"
+    ],
+    "experiment": "Use an AI assistant for one week to plan your study schedule, then note which steps saved time and which still needed fixing.",
+    "interestTags": ["Artificial Intelligence", "Technology", "Business"],
+    "goalTags": ["Build a career", "Create projects", "Earn income", "Explore possibilities"],
+    "learningPotential": "High — builds transferable workflow analysis, structured prompting, and critical evaluation habits.",
+    "practicalAccessibility": "Accessible with free browser tiers; desktop helps for spreadsheet or automation testing.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Map one repetitive weekly task and note where human review is still essential.",
+      "Compare two free AI tools on the same real study or organisation task."
+    ]
+  },
+  {
+    "id": "ai-content-automation",
+    "domainCluster": "creator-media",
+    "title": "AI content creation and automation",
+    "description": "Creating posts, videos and newsletters with AI support, and setting up simple automations that publish and organise them.",
+    "whyExplore": "Content is produced constantly across many industries, which makes it a practical area for learning how creative work and automation meet.",
+    "skills": ["Storytelling", "Video editing basics", "Scheduling tools", "Basic scripting"],
+    "paths": [
+      "Social media assistant for a local business",
+      "Content producer for a small brand",
+      "Independent creator running a newsletter"
+    ],
+    "experiment": "Turn one lecture summary into three short posts with an AI tool, then ask three friends which version they found most useful.",
+    "interestTags": ["Content Creation", "Artificial Intelligence", "Writing", "Design"],
+    "goalTags": ["Build a career", "Create projects", "Earn income", "Explore possibilities"],
+    "learningPotential": "High — develops editorial judgement, audience feedback loops, and light publishing automation.",
+    "practicalAccessibility": "Can start with free writing/editing tools on a phone or laptop.",
+    "resourceProfile": {
+      "requiresComputer": false,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Review three student or local creators and identify how they keep a consistent format.",
+      "Draft one short piece and collect honest feedback on clarity."
+    ]
+  },
+  {
+    "id": "student-digital-products",
+    "domainCluster": "entrepreneurship",
+    "title": "Student-focused digital products and entrepreneurship",
+    "description": "Designing small digital products, such as study tools or templates, that solve a specific problem for students.",
+    "whyExplore": "Working out what a specific group needs and testing a simple solution is a good way to learn how a business idea begins.",
+    "skills": ["Problem interviewing", "Simple prototyping", "Pricing basics", "Writing a clear offer"],
+    "paths": [
+      "Launching a study-tool side project",
+      "Running a campus service business",
+      "Selling templates or guides online"
+    ],
+    "experiment": "Interview five classmates about one study problem they face, then write down the three most common frustrations you hear.",
+    "interestTags": ["Entrepreneurship", "Business", "Technology", "Design"],
+    "goalTags": ["Start a business", "Create projects", "Earn income", "Explore possibilities"],
+    "learningPotential": "High — teaches problem discovery, validation before building, and clear communication.",
+    "practicalAccessibility": "Very accessible — interviews and paper/mobile prototypes require zero upfront cost.",
+    "resourceProfile": {
+      "requiresComputer": false,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Talk to five peers about recurring friction in revision, budgeting, or group projects.",
+      "Sketch a one-page solution before building any software."
+    ]
+  },
+  {
+    "id": "ux-product-design",
+    "domainCluster": "design-ux",
+    "title": "User experience and digital product design",
+    "description": "Researching how people interact with apps and websites, then designing clear, accessible interfaces that make tasks easier.",
+    "whyExplore": "Good products depend on understanding human behaviour as much as visual craft, making this a strong bridge between empathy and technology.",
+    "skills": ["Wireframing", "User interviewing", "Visual hierarchy", "Usability testing"],
+    "paths": [
+      "Junior UX/UI designer",
+      "Product design intern",
+      "Accessibility and interface reviewer for student teams"
+    ],
+    "experiment": "Pick one campus or study app that frustrates you, sketch three improved screens on paper, and ask two classmates to talk through them.",
+    "interestTags": ["Design", "Psychology", "Technology"],
+    "goalTags": ["Build a career", "Create projects", "Explore possibilities"],
+    "learningPotential": "High — builds user empathy, visual communication, and iterative critique skills.",
+    "practicalAccessibility": "Starts on paper or free browser design tools (such as Figma's free tier).",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Audit one everyday app screen for confusing labels or clutter.",
+      "Test a rough sketch with two friends without explaining how it works first."
+    ]
+  },
+  {
+    "id": "data-storytelling-finance",
+    "domainCluster": "finance-analytics",
+    "title": "Financial analysis and data storytelling",
+    "description": "Turning budgets, spending patterns, and numerical datasets into clear charts and practical decisions for organisations or individuals.",
+    "whyExplore": "Every organisation tracks numbers, but people who can explain what the numbers mean in plain language are consistently valuable.",
+    "skills": ["Spreadsheet modeling", "Data visualization", "Basic statistics", "Written reporting"],
+    "paths": [
+      "Junior financial or business analyst",
+      "Operations and budgeting coordinator",
+      "Personal finance educator or writer"
+    ],
+    "experiment": "Track one month of sample student expenses in a spreadsheet, calculate category percentages, and write a 150-word summary of what stands out.",
+    "interestTags": ["Finance", "Business", "Technology"],
+    "goalTags": ["Build a career", "Earn income", "Explore possibilities"],
+    "learningPotential": "High — strengthens quantitative reasoning, spreadsheet fluency, and concise decision memos.",
+    "practicalAccessibility": "Free spreadsheet tools work well; a computer screen is helpful for formulas and charts.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Build a small three-category budget table with clean percentage formulas.",
+      "Practice summarizing one chart in three plain-English bullet points."
+    ]
+  },
+  {
+    "id": "science-civic-research",
+    "domainCluster": "science-research",
+    "title": "Applied science and public-interest research",
+    "description": "Investigating open scientific, health, or environmental datasets and translating findings into clear briefs or small prototypes.",
+    "whyExplore": "Public datasets make it possible to explore real-world scientific questions without needing a formal lab first.",
+    "skills": ["Research synthesis", "Data cleaning", "Scientific literacy", "Evidence evaluation"],
+    "paths": [
+      "Undergraduate research assistant",
+      "Science communication fellow",
+      "Environmental or health data analyst"
+    ],
+    "experiment": "Download one open climate or public-health summary table, check when and how the data was collected, and write three cautious takeaways.",
+    "interestTags": ["Science", "Technology", "Writing"],
+    "goalTags": ["Build a career", "Create projects", "Explore possibilities"],
+    "learningPotential": "High — builds source scrutiny, hypothesis testing, and clear scientific writing.",
+    "practicalAccessibility": "Open datasets and preprints are free online; careful reading works on most devices.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Find one open dataset from a public agency or university repository.",
+      "List two limitations of the dataset before drawing any conclusion."
+    ]
+  },
+  {
+    "id": "behavioral-product-research",
+    "domainCluster": "psychology-people",
+    "title": "Behavioural insights and user research",
+    "description": "Applying psychology principles and structured interviews to understand why students, users, or teams adopt or abandon habits and tools.",
+    "whyExplore": "Knowing how habits, motivation, and cognitive load work helps improve education, health, and digital products.",
+    "skills": ["Qualitative interviewing", "Survey design", "Pattern synthesis", "Ethical observation"],
+    "paths": [
+      "UX researcher",
+      "Learning experience designer",
+      "Behavioural insights intern"
+    ],
+    "experiment": "Ask four peers how they start studying for a hard exam, then group their answers into triggers, blockers, and workarounds.",
+    "interestTags": ["Psychology", "Design", "Business", "Science"],
+    "goalTags": ["Build a career", "Explore possibilities", "Create projects"],
+    "learningPotential": "High — sharpens listening, unbiased question framing, and qualitative synthesis.",
+    "practicalAccessibility": "Very accessible — requires only conversations and notes, no paid software.",
+    "resourceProfile": {
+      "requiresComputer": false,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Write five open-ended questions that avoid leading the interviewee.",
+      "Summarize patterns across three short conversations."
+    ]
+  },
+  {
+    "id": "editorial-technical-writing",
+    "domainCluster": "writing-comms",
+    "title": "Technical and educational writing",
+    "description": "Breaking down complex technical, scientific, or business concepts into clear guides, tutorials, and documentation.",
+    "whyExplore": "Clear explanation is scarce across fast-moving fields, and writing guides forces you to verify your own understanding.",
+    "skills": ["Clear structuring", "Topic research", "Editing for clarity", "Audience awareness"],
+    "paths": [
+      "Technical writer or documentation specialist",
+      "Educational curriculum contributor",
+      "Independent explainer newsletter writer"
+    ],
+    "experiment": "Explain a concept you recently learned in under 400 words for a beginner, then note every question a friend still asks after reading it.",
+    "interestTags": ["Writing", "Technology", "Science", "Content Creation"],
+    "goalTags": ["Build a career", "Create projects", "Earn income", "Explore possibilities"],
+    "learningPotential": "High — deepens domain comprehension and builds a visible portfolio of clear writing.",
+    "practicalAccessibility": "Very high — can be practiced in any text editor or notebook for free.",
+    "resourceProfile": {
+      "requiresComputer": false,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Rewrite a confusing paragraph from a tutorial into clear step-by-step instructions.",
+      "Ask one reader where they paused or felt lost."
+    ]
+  },
+  {
+    "id": "indie-web-microtools",
+    "domainCluster": "software-building",
+    "title": "Lightweight web utilities and software building",
+    "description": "Building small, focused web apps or calculators using HTML, CSS, JavaScript, or Python to solve everyday student or local workflows.",
+    "whyExplore": "Shipping tiny single-purpose tools teaches core engineering habits faster than starting with a huge platform.",
+    "skills": ["HTML and CSS", "JavaScript basics", "Debugging", "Problem scoping"],
+    "paths": [
+      "Junior front-end or full-stack developer",
+      "Indie builder of niche web utilities",
+      "Technical member of a campus project team"
+    ],
+    "experiment": "Build a single-page calculator or checklist (such as a GPA or study-block planner) and test it with two peers.",
+    "interestTags": ["Technology", "Artificial Intelligence", "Design", "Entrepreneurship"],
+    "goalTags": ["Create projects", "Build a career", "Earn income"],
+    "learningPotential": "High — develops end-to-end debugging, scoping, and user testing skills.",
+    "practicalAccessibility": "Free code editors and browsers suffice; a computer is strongly recommended.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "List the smallest useful version of a tool that fits on one screen.",
+      "Test edge cases (empty inputs, mobile width) before adding new features."
+    ]
+  },
+  {
+    "id": "community-creator-media",
+    "domainCluster": "community-media",
+    "title": "Educational media and niche community publishing",
+    "description": "Curating helpful resources, short explainers, or interviews around a focused student or hobby topic to build an engaged community.",
+    "whyExplore": "Running a small publication tests consistency, audience empathy, and curation before committing to a full business.",
+    "skills": ["Audience research", "Short-form editing", "Consistent publishing", "Community moderation"],
+    "paths": [
+      "Community coordinator for a startup or club",
+      "Niche newsletter or podcast producer",
+      "Brand storytelling assistant"
+    ],
+    "experiment": "Curate five genuinely useful links or tips on one specific topic with two-sentence summaries each, and share them with a small study group.",
+    "interestTags": ["Content Creation", "Writing", "Entrepreneurship", "Psychology"],
+    "goalTags": ["Create projects", "Start a business", "Explore possibilities", "Earn income"],
+    "learningPotential": "Moderate-to-high — teaches curation judgement, consistency, and feedback gathering.",
+    "practicalAccessibility": "Very accessible — achievable on a phone or laptop using free platforms.",
+    "resourceProfile": {
+      "requiresComputer": false,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Define one specific audience and problem you want to curate for.",
+      "Track which shared item sparked the most follow-up questions."
+    ]
+  },
+  {
+    "id": "sustainable-ops-analytics",
+    "domainCluster": "operations-impact",
+    "title": "Operations, sustainability and resource optimisation",
+    "description": "Analysing how local teams, campuses, or small businesses spend time, energy, or materials, and proposing measurable improvements.",
+    "whyExplore": "Operational improvements create tangible impact quickly and blend analytical thinking with practical coordination.",
+    "skills": ["Process mapping", "Spreadsheet analysis", "Stakeholder interviews", "Cost estimation"],
+    "paths": [
+      "Operations analyst or coordinator",
+      "Campus sustainability project lead",
+      "Small-business process consultant"
+    ],
+    "experiment": "Map the steps of a recurring campus club or local process, spot the longest bottleneck, and propose one zero-cost change.",
+    "interestTags": ["Business", "Science", "Finance"],
+    "goalTags": ["Build a career", "Create projects", "Explore possibilities"],
+    "learningPotential": "High — develops systems thinking, bottleneck diagnosis, and practical persuasion.",
+    "practicalAccessibility": "Accessible with free spreadsheets and local observation.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Time or count steps in one small real-world process.",
+      "Ask someone running the process what causes the most rework."
+    ]
+  },
+  {
+    "id": "no-code-service-studio",
+    "domainCluster": "service-business",
+    "title": "No-code workflow and small-business service design",
+    "description": "Helping local businesses, clubs, or solo founders replace messy forms and manual follow-ups with simple no-code tools.",
+    "whyExplore": "Working directly with real clients on small operational pains is a low-capital way to learn consulting and business execution.",
+    "skills": ["Requirements gathering", "No-code form builders", "Basic automation", "Client communication"],
+    "paths": [
+      "Freelance workflow setup specialist",
+      "Digital operations assistant",
+      "Founder of a small campus service studio"
+    ],
+    "experiment": "Ask one student club or local shop how they track sign-ups or bookings, then mock up a cleaner single-form flow.",
+    "interestTags": ["Entrepreneurship", "Business", "Technology", "Artificial Intelligence"],
+    "goalTags": ["Start a business", "Earn income", "Create projects"],
+    "learningPotential": "High — teaches client scoping, scope control, and delivering measurable time savings.",
+    "practicalAccessibility": "Low startup cost using free tiers of standard form and spreadsheet tools.",
+    "resourceProfile": {
+      "requiresComputer": true,
+      "freeEntryAvailable": true
+    },
+    "nextExplorationSteps": [
+      "Shadow one manual sign-up or booking workflow from start to finish.",
+      "Draft a clear one-page scope before offering to build anything."
+    ]
+  }
+]
