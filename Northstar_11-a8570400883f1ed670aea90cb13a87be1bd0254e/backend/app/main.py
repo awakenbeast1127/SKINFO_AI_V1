@@ -459,31 +459,130 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     return result
 
 
-async def _llm_enrich(profile: dict[str, Any], ranked: list[dict[str, Any]], settings: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], bool]:
+
+
+
+
+async def _llm_enrich(
+    profile: dict[str, Any],
+    ranked: list[dict[str, Any]],
+    settings: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     cfg = settings or _get_settings()
+
     if not (cfg["llm_enabled"] and cfg["llm_api_key"] and cfg["llm_model"]):
         return ranked, False
-    compact = [{k: x.get(k) for k in ("id", "title", "description", "skills", "matchedInterests", "matchedGoals", "knownSkills", "skillGaps", "fitScore", "scoringMeta", "scoreBreakdown")} for x in ranked]
-    prompt = {"profile": _profile_signals(profile), "opportunities": compact,
-              "task": 'Return JSON only: {"analyses":[{"id":"...","summary":"...","strengths":["..."],"nextSteps":["..."],"caveat":"..."}]}. Ground all analysis only in supplied data; do not invent market facts.'}
-    body = {"model": cfg["llm_model"], "temperature": 0.2, "response_format": {"type": "json_object"}, "messages": [
-        {"role": "system", "content": "You are a careful student career exploration assistant. Distinguish evidence from inference."},
-        {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}]}
+
+    compact = [
+        {
+            key: item.get(key)
+            for key in (
+                "id",
+                "title",
+                "description",
+                "skills",
+                "matchedInterests",
+                "matchedGoals",
+                "knownSkills",
+                "skillGaps",
+                "fitScore",
+                "scoringMeta",
+                "scoreBreakdown",
+            )
+        }
+        for item in ranked
+    ]
+
+    prompt = {
+        "profile": _profile_signals(profile),
+        "opportunities": compact,
+        "task": (
+            'Return JSON only: {"analyses":[{"id":"...","summary":"...",'
+            '"strengths":["..."],"nextSteps":["..."],"caveat":"..."}]}. '
+            "Ground all analysis only in supplied data; do not invent market facts."
+        ),
+    }
+
+    body = {
+        "model": cfg["llm_model"],
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are a careful student career exploration assistant. "
+                    "Distinguish evidence from inference."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(prompt, ensure_ascii=False),
+            },
+        ],
+    }
+
     try:
         async with httpx.AsyncClient(timeout=cfg["llm_timeout"]) as client:
-            response = await client.post(f"{cfg['llm_base_url']}/chat/completions", headers={"Authorization": f"Bearer {cfg['llm_api_key']}", "Content-Type": "application/json"}, json=body)
+            response = await client.post(
+                f"{cfg['llm_base_url']}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {cfg['llm_api_key']}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+            )
             response.raise_for_status()
-            parsed = json.loads(response.json()["choices"][0]["message"]["content"])
-        by_id = {x.get("id"): x for x in parsed.get("analyses", []) if isinstance(x, dict)}
+
+            parsed = json.loads(
+                response.json()["choices"][0]["message"]["content"]
+            )
+
+        if not isinstance(parsed, dict):
+            return ranked, False
+
+        by_id = {
+            entry.get("id"): entry
+            for entry in parsed.get("analyses", [])
+            if isinstance(entry, dict)
+        }
+
         enriched_any = False
+
         for item in ranked:
-            a = by_id.get(item.get("id"))
-            if a:
+            analysis = by_id.get(item.get("id"))
+
+            if analysis:
                 enriched_any = True
-                item["analysis"] = {"summary": str(a.get("summary") or item["analysis"]["summary"]), "strengths": _as_list(a.get("strengths")) or item["analysis"]["strengths"],
-                                    "nextSteps": _as_list(a.get("nextSteps")) or item["analysis"]["nextSteps"], "caveat": str(a.get("caveat") or item["analysis"]["caveat"])}
+                item["analysis"] = {
+                    "summary": str(
+                        analysis.get("summary")
+                        or item["analysis"]["summary"]
+                    ),
+                    "strengths": (
+                        _as_list(analysis.get("strengths"))
+                        or item["analysis"]["strengths"]
+                    ),
+                    "nextSteps": (
+                        _as_list(analysis.get("nextSteps"))
+                        or item["analysis"]["nextSteps"]
+                    ),
+                    "caveat": str(
+                        analysis.get("caveat")
+                        or item["analysis"]["caveat"]
+                    ),
+                }
+
         return ranked, enriched_any
-    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+
+    except (
+        httpx.HTTPError,
+        KeyError,
+        IndexError,
+        ValueError,
+        TypeError,
+        AttributeError,
+    ):
         return ranked, False
 
 
@@ -500,14 +599,23 @@ async def health() -> dict[str, Any]:
 async def recommendations(request: RecommendationRequest) -> dict[str, Any]:
     if not request.opportunities:
         raise HTTPException(status_code=422, detail="At least one opportunity is required.")
+
     cfg = _get_settings()
     signals = _profile_signals(request.profile)
+
     ranked = [_score_opportunity(x, signals) for x in request.opportunities]
     ranked.sort(key=lambda x: x["fitScore"], reverse=True)
+
     ranked, used_llm = await _llm_enrich(request.profile, ranked, cfg)
-    return {"mode": "llm-assisted" if used_llm else "transparent-rules",
-            "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this recommendation response.",
-            "recommendations": ranked}
+
+    return {
+        "mode": "llm-assisted" if used_llm else "transparent-rules",
+        "disclaimer": (
+            "Recommendations are exploratory suggestions, not guarantees. "
+            "Market research and source verification are not included in this recommendation response."
+        ),
+        "recommendations": ranked,
+    }
 
 
 @app.post("/api/v1/research/search")
@@ -553,3 +661,13 @@ async def discovery_directions(request: DiscoveryRequest) -> DiscoveryResponse:
         return DiscoveryResponse.model_validate(payload)
     except CatalogLoadError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    ranked = [_score_opportunity(item, signals) for item in request.opportunities]
+    ranked.sort(key=lambda item: item["fitScore"], reverse=True)
+    ranked, llm_used = await _llm_enrich(request.profile, ranked)
+    return {
+        "mode": "llm-assisted" if llm_used else "transparent-rules",
+        "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this milestone.",
+        "recommendations": ranked,
+    }
+

@@ -214,5 +214,6 @@ class RecommendationEndpointHttpTests(unittest.TestCase):
         self.assertGreater(fb_resp.json()["recommendations"][0]["fitScore"], 0)
 
 
+
 if __name__ == "__main__":
     unittest.main()
