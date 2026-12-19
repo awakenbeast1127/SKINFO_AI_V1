@@ -662,12 +662,3 @@ async def discovery_directions(request: DiscoveryRequest) -> DiscoveryResponse:
     except CatalogLoadError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    ranked = [_score_opportunity(item, signals) for item in request.opportunities]
-    ranked.sort(key=lambda item: item["fitScore"], reverse=True)
-    ranked, llm_used = await _llm_enrich(request.profile, ranked)
-    return {
-        "mode": "llm-assisted" if llm_used else "transparent-rules",
-        "disclaimer": "Recommendations are exploratory suggestions, not guarantees. Market research and source verification are not included in this milestone.",
-        "recommendations": ranked,
-    }
-
