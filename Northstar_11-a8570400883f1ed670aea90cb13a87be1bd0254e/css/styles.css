@@ -1186,3 +1186,122 @@ section[id] {
   border-top-color: rgba(164, 190, 235, 0.12);
   color: #71819c;
 }
+
+/* Skinfo AI — Brand proportions */
+
+.home-page .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: nowrap;
+}
+
+.home-page .brand-mark {
+  display: block;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  object-fit: contain;
+}
+
+.home-page .brand span {
+  white-space: nowrap;
+}
+
+/* =========================================
+   SKINFO AI — FULL-BLEED BLACK HOLE HERO
+========================================= */
+
+.home-page .hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 680px;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 66% 50%,
+      rgba(26, 70, 152, 0.24),
+      rgba(7, 11, 24, 0.92) 55%
+    ),
+    #050812;
+}
+
+.home-page .hero-visual {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  animation: none;
+}
+
+/* Subtle left-side & bottom readability scrim so hero copy stays legible */
+.home-page .hero-visual::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(5, 8, 18, 0.78) 0%,
+      rgba(6, 10, 22, 0.54) 38%,
+      rgba(6, 10, 22, 0.14) 64%,
+      rgba(6, 10, 22, 0.04) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(5, 8, 18, 0.18) 0%,
+      rgba(5, 8, 18, 0) 24%,
+      rgba(5, 8, 18, 0) 82%,
+      rgba(9, 15, 32, 0.85) 100%
+    );
+}
+
+.home-page .constellation-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.home-page .hero-inner {
+  position: relative;
+  z-index: 1;
+  min-height: 680px;
+  display: flex;
+  align-items: center;
+}
+
+.home-page .hero-copy {
+  max-width: 650px;
+}
+
+@media (max-width: 959px) {
+  .home-page .hero-visual::after {
+    background:
+      radial-gradient(
+        ellipse at 50% 48%,
+        rgba(5, 8, 18, 0.36) 0%,
+        rgba(5, 8, 18, 0.68) 72%,
+        rgba(5, 8, 18, 0.86) 100%
+      ),
+      linear-gradient(
+        180deg,
+        rgba(5, 8, 18, 0.32) 0%,
+        rgba(5, 8, 18, 0.12) 45%,
+        rgba(9, 15, 32, 0.88) 100%
+      );
+  }
+}
+
+@media (max-width: 600px) {
+  .home-page .hero,
+  .home-page .hero-inner {
+    min-height: 620px;
+  }
+}
