@@ -865,3 +865,324 @@ section[id] {
     text-align: right;
   }
 }
+
+/* =========================================
+   SKINFO AI — LIVING INTELLIGENCE DESIGN
+   Homepage visual foundation
+========================================= */
+
+.home-page {
+  --home-bg: #070b18;
+  --home-surface: #0d1428;
+  --home-surface-raised: #121d35;
+  --home-text: #f4f7ff;
+  --home-muted: #a5b1c9;
+  --home-blue: #65a9ff;
+  --home-gold: #f4c56a;
+  --home-border: rgba(164, 190, 235, 0.14);
+
+  color: var(--home-text);
+  background: var(--home-bg);
+}
+
+/* Navigation foundation */
+.home-page .site-header {
+  background: rgba(7, 11, 24, 0.82);
+  border-bottom: 1px solid var(--home-border);
+  backdrop-filter: blur(18px);
+}
+
+.home-page .site-header.is-scrolled {
+  border-bottom-color: rgba(164, 190, 235, 0.22);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.22);
+}
+
+.home-page .brand {
+  color: var(--home-text);
+}
+
+.home-page .brand-icon {
+  fill: var(--home-gold);
+}
+
+.home-page .nav-links a:not(.btn) {
+  color: var(--home-muted);
+}
+
+.home-page .nav-links a:not(.btn):hover {
+  color: var(--home-blue);
+}
+
+.home-page .nav-toggle {
+  border-color: var(--home-border);
+}
+
+.home-page .nav-toggle span {
+  background: var(--home-text);
+}
+
+/* Hero atmosphere */
+.home-page .hero {
+  background:
+    radial-gradient(
+      ellipse at 78% 42%,
+      rgba(42, 103, 190, 0.22),
+      transparent 42%
+    ),
+    radial-gradient(
+      ellipse at 12% 90%,
+      rgba(116, 76, 174, 0.12),
+      transparent 38%
+    ),
+    linear-gradient(135deg, #070b18 0%, #0b1530 55%, #101b35 100%);
+}
+
+.home-page .hero h1 {
+  letter-spacing: -0.045em;
+}
+
+.home-page .hero-lead {
+  color: var(--home-muted);
+}
+
+.home-page .hero-points {
+  color: var(--home-muted);
+}
+
+.home-page .hero-points li::before {
+  background: var(--home-gold);
+  box-shadow: 0 0 12px rgba(244, 197, 106, 0.55);
+}
+
+/* Primary call to action */
+.home-page .btn-accent {
+  background: linear-gradient(135deg, #f8d58b, #e9ad4d);
+  color: #101526;
+  box-shadow: 0 8px 28px rgba(233, 173, 77, 0.2);
+}
+
+.home-page .btn-accent:hover {
+  background: linear-gradient(135deg, #ffe3a8, #f4c56a);
+  box-shadow: 0 10px 34px rgba(233, 173, 77, 0.3);
+}
+
+/* Mobile navigation panel */
+@media (max-width: 767px) {
+  .home-page .nav-links {
+    background: #0b1225;
+    border-bottom-color: var(--home-border);
+  }
+}
+
+/* =========================================
+   LIVING INTELLIGENCE — FEATURE CARDS
+========================================= */
+
+.home-page .features {
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      rgba(42, 103, 190, 0.12),
+      transparent 65%
+    ),
+    #090f20;
+  border-top: 1px solid rgba(164, 190, 235, 0.08);
+}
+
+.home-page .features .eyebrow-dark {
+  color: var(--home-gold);
+}
+
+.home-page .features .section-heading h2 {
+  color: var(--home-text);
+}
+
+.home-page .step-card {
+  background: linear-gradient(
+    145deg,
+    #14213a,
+    #0e192e
+  );
+  border: 1px solid rgba(130, 170, 230, 0.2);
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.28);
+  color: var(--home-text);
+}
+
+.home-page .step-card:hover {
+  transform: translateY(-6px);
+  border-color: rgba(244, 197, 106, 0.5);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.38),
+    0 0 24px rgba(101, 169, 255, 0.09);
+}
+
+.home-page .step-card h3 {
+  color: #ffffff;
+}
+
+.home-page .step-card > p {
+  color: #b5c2d9;
+}
+
+.home-page .step-card ul {
+  color: #d5def0;
+  border-top-color: rgba(164, 190, 235, 0.16);
+}
+
+.home-page .step-card li::before {
+  color: var(--home-gold);
+}
+
+.home-page .step-number {
+  background: rgba(101, 169, 255, 0.13);
+  color: #91c2ff;
+  border: 1px solid rgba(101, 169, 255, 0.2);
+}
+
+/* =========================================
+   LIVING INTELLIGENCE — PRODUCT PREVIEW
+========================================= */
+
+.home-page .preview {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 80% 30%,
+      rgba(42, 103, 190, 0.13),
+      transparent 48%
+    ),
+    linear-gradient(180deg, #090f20, #0b1428);
+  border-top: 1px solid rgba(164, 190, 235, 0.1);
+}
+
+.home-page .preview .eyebrow-dark {
+  color: var(--home-gold);
+}
+
+.home-page .preview .section-heading h2 {
+  color: var(--home-text);
+}
+
+.home-page .preview .section-lead {
+  color: #a5b1c9;
+}
+
+/* Dashboard outer frame */
+.home-page .app-mock {
+  background: #101b31;
+  border: 1px solid rgba(130, 170, 230, 0.24);
+  border-radius: 18px;
+  box-shadow:
+    0 24px 65px rgba(0, 0, 0, 0.4),
+    0 0 35px rgba(101, 169, 255, 0.07);
+}
+
+/* Dashboard top bar */
+.home-page .app-mock-bar {
+  background: #0c1528;
+  border-bottom: 1px solid rgba(164, 190, 235, 0.14);
+}
+
+.home-page .mock-title {
+  color: #c4d1e8;
+}
+
+/* Dashboard panels */
+.home-page .mock-panel {
+  background: linear-gradient(145deg, #182740, #111e34);
+  border: 1px solid rgba(130, 170, 230, 0.16);
+  border-radius: 12px;
+}
+
+.home-page .mock-panel h3 {
+  color: #f4f7ff;
+}
+
+/* Opportunity information */
+.home-page .opp-item {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(164, 190, 235, 0.1);
+}
+
+.home-page .opp-item:last-child {
+  border-bottom: none;
+}
+
+.home-page .opp-item strong {
+  color: #eaf1ff;
+}
+
+.home-page .opp-item span {
+  color: #9eacc5;
+}
+
+.home-page .match-badge {
+  background: rgba(74, 222, 128, 0.12);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.2);
+}
+
+/* Skill progress */
+.home-page .skill-label {
+  color: #dce6f7;
+}
+
+.home-page .skill-track {
+  background: #263751;
+}
+
+.home-page .skill-fill {
+  background: linear-gradient(90deg, #438ce8, #80bdff);
+  box-shadow: 0 0 12px rgba(101, 169, 255, 0.3);
+}
+
+/* Weekly action checklist */
+.home-page .check-list li {
+  color: #d1dcef;
+}
+
+.home-page .check-list li.is-done {
+  color: #8494ad;
+}
+
+.home-page .check-box {
+  border-color: #536985;
+}
+
+.home-page .check-list li.is-done .check-box {
+  background: #287d59;
+  border-color: #287d59;
+}
+
+/* =========================================
+   LIVING INTELLIGENCE — FOOTER
+========================================= */
+
+.home-page .site-footer {
+  background: #060a15;
+  color: #a5b1c9;
+  border-top: 1px solid rgba(164, 190, 235, 0.12);
+}
+
+.home-page .footer-brand .brand {
+  color: #f4f7ff;
+}
+
+.home-page .footer-brand p {
+  color: #8494ad;
+}
+
+.home-page .footer-links a {
+  color: #a5b1c9;
+  transition: color 0.2s ease;
+}
+
+.home-page .footer-links a:hover {
+  color: var(--home-gold);
+}
+
+.home-page .footer-note {
+  border-top-color: rgba(164, 190, 235, 0.12);
+  color: #71819c;
+}
