@@ -1,0 +1,53 @@
+# Active ignore file when building backend/Dockerfile from the application root:
+#   docker build -f backend/Dockerfile -t skinfo-backend .
+
+# Secrets & local environment files
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python caches & virtual environments
+__pycache__/
+**/__pycache__/
+*.py[cod]
+**/*.py[cod]
+.venv/
+**/.venv/
+venv/
+**/venv/
+.pytest_cache/
+**/.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tests & documentation
+tests/
+backend/tests/
+backend/README.md
+
+# Frontend & Node artifacts
+node_modules/
+dist/
+dist-ssr/
+assets/
+css/
+js/
+*.html
+package*.json
+vite.config.js
+
+# VCS, IDE, OS & local archives
+.git/
+.github/
+.gitignore
+.idea/
+.vscode/
+.bolt/
+github/
+.DS_Store
+*.zip
+**/*.zip
+*.log
+**/*.log

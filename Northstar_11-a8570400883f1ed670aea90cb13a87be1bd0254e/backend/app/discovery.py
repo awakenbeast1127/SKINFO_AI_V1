@@ -1,99 +1,24 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Literal
-
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any, Callable
 
 from app.catalog import ResourceProfile, load_catalog_dicts
-
-
-class DiscoveryRequest(BaseModel):
-    profile: dict[str, Any] = Field(default_factory=dict)
-    maxDirections: int = Field(default=6, ge=1, le=12)
-
-
-class ScoreDimension(BaseModel):
-    score: int
-    max: int
-    status: str
-    detail: str
-    includedInProfileFit: bool | None = None
-
-
-class ScoreBreakdown(BaseModel):
-    interestAlignment: ScoreDimension
-    goalAlignment: ScoreDimension
-    skillAlignment: ScoreDimension
-    resourceCompatibility: ScoreDimension
-    timeFeasibility: ScoreDimension
-
-
-class ScoringMeta(BaseModel):
-    profileFitScore: int
-    earnedAlignmentPoints: int
-    effectiveDenominator: int
-    includedDimensions: list[str]
-    excludedDimensions: list[str]
-    executionFeasibilitySeparate: bool
-    explanation: str
-
-
-class DirectionAnalysis(BaseModel):
-    summary: str
-    strengths: list[str]
-    nextSteps: list[str]
-    caveat: str
-
-
-class DiversitySummary(BaseModel):
-    totalCandidatesEvaluated: int
-    selectedCount: int
-    distinctClustersRepresented: list[str]
-    clusterCount: int
-    note: str
-
-
-class DiscoveryDirection(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    id: str
-    domainCluster: str
-    title: str
-    description: str
-    whyExplore: str
-    skills: list[str]
-    paths: list[str]
-    experiment: str
-    interestTags: list[str]
-    goalTags: list[str]
-    learningPotential: str
-    practicalAccessibility: str
-    resourceProfile: ResourceProfile
-    nextExplorationSteps: list[str] = Field(default_factory=list)
-    fitScore: int
-    matchedInterests: list[str]
-    matchedGoals: list[str]
-    knownSkills: list[str]
-    skillGaps: list[str]
-    scoringMeta: ScoringMeta
-    scoreBreakdown: ScoreBreakdown
-    analysis: DirectionAnalysis
-    origin: str
-    uncertainties: list[str]
-    selectionReason: str
-
-
-class DiscoveryResponse(BaseModel):
-    mode: Literal["transparent-rules"]
-    disclaimer: str
-    diversitySummary: DiversitySummary
-    directions: list[DiscoveryDirection]
+from app.schemas import (
+    DirectionAnalysis,
+    DiscoveryDirection,
+    DiscoveryRequest,
+    DiscoveryResponse,
+    DiversitySummary,
+    ProfilePayload,
+    ScoreBreakdown,
+    ScoreDimension,
+    ScoringMeta,
+)
+from app.scoring import _profile_signals, _score_opportunity
 
 
 def _default_scoring_helpers() -> tuple[Callable[[dict[str, Any]], dict[str, Any]], Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]]:
-    from app.main import _profile_signals, _score_opportunity
-
     return _profile_signals, _score_opportunity
 
 
@@ -238,7 +163,7 @@ def select_diverse_directions(
 
 
 def discover_directions(
-    profile: dict[str, Any],
+    profile: dict[str, Any] | ProfilePayload,
     *,
     max_directions: int = 6,
     catalog_path: str | Path | None = None,
@@ -251,7 +176,8 @@ def discover_directions(
         signals_fn = signals_fn or default_signals_fn
         score_fn = score_fn or default_score_fn
 
-    signals = signals_fn(profile)
+    profile_dict = profile.model_dump() if isinstance(profile, ProfilePayload) else profile
+    signals = signals_fn(profile_dict)
     catalog_items = load_catalog_dicts(catalog_path)
 
     scored: list[dict[str, Any]] = []

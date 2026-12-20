@@ -1,0 +1,38 @@
+# Ignore rules for backend-only contexts (also mirrored in the application-root .dockerignore
+# used when building backend/Dockerfile with shared/directions-catalog.json).
+
+# Secrets & local environment files
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python caches & virtual environments
+__pycache__/
+**/__pycache__/
+*.py[cod]
+**/*.py[cod]
+.venv/
+**/.venv/
+venv/
+**/venv/
+.pytest_cache/
+**/.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tests & documentation
+tests/
+README.md
+
+# VCS, IDE, OS & local archives
+.git/
+.gitignore
+.idea/
+.vscode/
+.DS_Store
+*.zip
+**/*.zip
+*.log
+**/*.log

@@ -43,7 +43,13 @@ jobs:
         run: npm test
 
       - name: Build frontend
-        run: npm run build
+        env:
+          CONFIGURED_VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [ -n "${CONFIGURED_VITE_API_BASE_URL}" ]; then
+            export VITE_API_BASE_URL="${CONFIGURED_VITE_API_BASE_URL}"
+          fi
+          npm run build
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

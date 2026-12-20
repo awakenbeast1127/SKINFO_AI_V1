@@ -11,10 +11,17 @@ class ResearchProviderError(Exception):
 class TavilyResearchProvider:
     """Small provider adapter; provider-specific details stay out of route handlers."""
 
-    def __init__(self, api_key: str, base_url: str = "https://api.tavily.com", timeout: float = 25):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = "https://api.tavily.com",
+        timeout: float = 25,
+        client: httpx.AsyncClient | None = None,
+    ):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self._client = client
 
     async def search(self, query: str, max_results: int = 5, topic: str = "general", time_range: str | None = None) -> list[dict[str, Any]]:
         payload: dict[str, Any] = {
@@ -24,10 +31,19 @@ class TavilyResearchProvider:
         }
         if time_range:
             payload["time_range"] = time_range
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(f"{self.base_url}/search", json=payload)
+        if self._client is not None:
+            response = await self._client.post(
+                f"{self.base_url}/search",
+                json=payload,
+                timeout=self.timeout,
+            )
             response.raise_for_status()
             data = response.json()
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(f"{self.base_url}/search", json=payload)
+                response.raise_for_status()
+                data = response.json()
         results = data.get("results")
         if not isinstance(results, list):
             raise ResearchProviderError("Research provider response did not contain a results list.")
