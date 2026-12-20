@@ -9,8 +9,19 @@ import {
   readProfileDraft,
   saveProfileDraft,
 } from '../js/profile-storage.js';
-import { rankOpportunities } from '../js/recommendation-engine.js';
 import {
+  formatClusterLabel,
+  formatScoreDimensionLine,
+  getOriginLabel,
+  isValidDirection,
+  normalizeDiscoveryResponse,
+  rankOpportunities,
+  sanitizeDirectionForDisplay,
+  selectLocalFallbackDirections,
+} from '../js/recommendation-engine.js';
+import { DIRECTIONS_CATALOG, SAMPLE_OPPORTUNITIES } from '../js/opportunity-data.js';
+import {
+  discoverDirections,
   evaluateEvidence,
   getHealth,
   getRecommendations,
@@ -168,4 +179,231 @@ test('api client surfaces backend detail on error without crashing', async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('DIRECTIONS_CATALOG loads shared 12-direction catalog covering all onboarding interests', () => {
+  const expectedInterests = [
+    'Artificial Intelligence',
+    'Technology',
+    'Entrepreneurship',
+    'Content Creation',
+    'Design',
+    'Finance',
+    'Psychology',
+    'Science',
+    'Writing',
+    'Business',
+  ];
+
+  assert.equal(DIRECTIONS_CATALOG.length, 12);
+  assert.equal(SAMPLE_OPPORTUNITIES, DIRECTIONS_CATALOG);
+
+  const covered = new Set(DIRECTIONS_CATALOG.flatMap((item) => item.interestTags));
+  for (const interest of expectedInterests) {
+    assert.ok(covered.has(interest), `shared catalog should cover onboarding interest "${interest}"`);
+  }
+});
+
+test('selectLocalFallbackDirections ranks non-AI profiles accurately across distinct domain clusters', () => {
+  const result = selectLocalFallbackDirections(
+    DIRECTIONS_CATALOG,
+    ['Design', 'Psychology'],
+    ['Build a career', 'Explore possibilities'],
+    { maxDirections: 6 }
+  );
+
+  assert.equal(result.directions.length, 6);
+  const topIds = result.directions.slice(0, 3).map((item) => item.id);
+  assert.ok(topIds.includes('ux-product-design'));
+  assert.ok(topIds.includes('behavioral-product-research'));
+
+  assert.equal(result.diversitySummary.totalCandidatesEvaluated, 12);
+  assert.equal(result.diversitySummary.selectedCount, 6);
+  assert.equal(result.diversitySummary.clusterCount, 6);
+  assert.ok(result.directions.every((item) => item.origin === 'local_catalog_fallback'));
+});
+
+test('selectLocalFallbackDirections applies cluster round-robin and handles empty catalog', () => {
+  const synthetic = [
+    { id: 'a1', domainCluster: 'alpha', interestTags: ['Design'], goalTags: ['Create projects'] },
+    { id: 'a2', domainCluster: 'alpha', interestTags: ['Design'], goalTags: ['Create projects'] },
+    { id: 'b1', domainCluster: 'beta', interestTags: ['Science'], goalTags: [] },
+  ];
+
+  const diverse = selectLocalFallbackDirections(synthetic, ['Design'], ['Create projects'], {
+    maxDirections: 3,
+  });
+  assert.deepEqual(
+    diverse.directions.map((item) => item.id),
+    ['a1', 'b1', 'a2']
+  );
+  assert.equal(diverse.diversitySummary.clusterCount, 2);
+
+  const empty = selectLocalFallbackDirections([], ['Design'], ['Create projects']);
+  assert.deepEqual(empty.directions, []);
+  assert.equal(empty.diversitySummary.selectedCount, 0);
+});
+
+test('formatClusterLabel and getOriginLabel map known and fallback values cleanly', () => {
+  assert.equal(formatClusterLabel('design-ux'), 'Design & UX');
+  assert.equal(formatClusterLabel('custom-robotics-lab'), 'Custom Robotics Lab');
+  assert.equal(formatClusterLabel(''), '');
+
+  assert.equal(getOriginLabel('curated_baseline'), 'Curated baseline');
+  assert.equal(getOriginLabel('local_catalog_fallback'), 'Local baseline');
+  assert.equal(getOriginLabel(undefined), 'Baseline direction');
+});
+
+test('discoverDirections calls /api/v1/discovery/directions with profile and maxDirections', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({
+        mode: 'transparent-rules',
+        disclaimer: 'Exploratory options only.',
+        diversitySummary: { clusterCount: 6, selectedCount: 6, note: 'Spanning 6 clusters.' },
+        directions: [],
+      }),
+    };
+  };
+
+  try {
+    await discoverDirections({ interests: ['Science', 'Writing'] });
+    await discoverDirections({ interests: ['Finance'] }, { maxDirections: 4 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, '/api/v1/discovery/directions');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    profile: { interests: ['Science', 'Writing'] },
+    maxDirections: 6,
+  });
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    profile: { interests: ['Finance'] },
+    maxDirections: 4,
+  });
+});
+
+test('D1 regression: normalizeDiscoveryResponse preserves explicit empty directions array', () => {
+  const normalized = normalizeDiscoveryResponse({
+    mode: 'transparent-rules',
+    disclaimer: 'Exploratory options only.',
+    diversitySummary: {
+      totalCandidatesEvaluated: 0,
+      selectedCount: 0,
+      distinctClustersRepresented: [],
+      clusterCount: 0,
+      note: 'No candidate directions were available.',
+    },
+    directions: [],
+  });
+
+  assert.equal(normalized.mode, 'transparent-rules');
+  assert.deepEqual(normalized.directions, []);
+  assert.equal(normalized.diversitySummary.selectedCount, 0);
+});
+
+test('D2 regression: normalizeDiscoveryResponse rejects malformed payloads and filters broken items', () => {
+  assert.throws(() => normalizeDiscoveryResponse(null), /invalid response/i);
+  assert.throws(() => normalizeDiscoveryResponse({}), /invalid response/i);
+  assert.throws(() => normalizeDiscoveryResponse({ directions: 'not-an-array' }), /invalid response/i);
+  assert.throws(
+    () => normalizeDiscoveryResponse({ mode: 'transparent-rules', directions: [{ id: 'broken' }] }),
+    /no valid direction records/i
+  );
+
+  const validSample = DIRECTIONS_CATALOG[0];
+  assert.equal(isValidDirection(validSample), true);
+  assert.equal(isValidDirection({ id: 'incomplete', title: 'Missing arrays' }), false);
+
+  const mixed = normalizeDiscoveryResponse({
+    mode: 'transparent-rules',
+    disclaimer: 'Exploratory only.',
+    directions: [
+      { ...validSample, matchedInterests: ['Artificial Intelligence'] },
+      { id: 'corrupt', title: 'Missing skills & paths' },
+      null,
+    ],
+  });
+
+  assert.equal(mixed.directions.length, 1);
+  assert.equal(mixed.directions[0].id, validSample.id);
+  assert.equal(mixed.diversitySummary, null);
+});
+
+test('D3 regression: sanitizeDirectionForDisplay and formatScoreDimensionLine guard missing or non-array fields', () => {
+  const dirty = sanitizeDirectionForDisplay({
+    ...DIRECTIONS_CATALOG[0],
+    matchedInterests: 'Artificial Intelligence',
+    matchedGoals: 42,
+    knownSkills: null,
+    skillGaps: ['Prompt writing', 123, ''],
+    uncertainties: 'not-a-list',
+    analysis: {
+      summary: '   ',
+      strengths: 'not-an-array',
+      nextSteps: ['Try one step', null],
+      caveat: undefined,
+    },
+  });
+
+  assert.deepEqual(dirty.matchedInterests, []);
+  assert.deepEqual(dirty.matchedGoals, []);
+  assert.deepEqual(dirty.knownSkills, []);
+  assert.deepEqual(dirty.skillGaps, ['Prompt writing']);
+  assert.deepEqual(dirty.uncertainties, []);
+  assert.equal(dirty.analysis.summary, '');
+  assert.deepEqual(dirty.analysis.strengths, []);
+  assert.deepEqual(dirty.analysis.nextSteps, ['Try one step']);
+  assert.equal(dirty.analysis.caveat, '');
+
+  const nonObjectAnalysis = sanitizeDirectionForDisplay({
+    ...DIRECTIONS_CATALOG[0],
+    analysis: 'unexpected-string',
+  });
+  assert.equal(nonObjectAnalysis.analysis, null);
+
+  assert.equal(
+    formatScoreDimensionLine('Interest fit', { score: 35, max: 35 }),
+    'Interest fit: 35/35'
+  );
+  assert.equal(
+    formatScoreDimensionLine('Skill fit', { score: 0, max: 0, detail: 'Not provided.' }),
+    'Skill fit: not scored — Not provided.'
+  );
+  assert.equal(formatScoreDimensionLine('Missing', null), null);
+});
+
+test('discoverDirections handles non-JSON HTTP error bodies cleanly (e.g. offline proxy 500)', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 500,
+    json: async () => {
+      throw new SyntaxError('Unexpected token E in JSON');
+    },
+  });
+
+  try {
+    await assert.rejects(() => discoverDirections({ interests: ['Design'] }), /API request failed: 500/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('selectLocalFallbackDirections handles empty and incomplete profiles safely', () => {
+  const emptyProfile = selectLocalFallbackDirections(DIRECTIONS_CATALOG, [], []);
+  assert.equal(emptyProfile.directions.length, 6);
+  assert.equal(emptyProfile.diversitySummary.clusterCount, 6);
+  assert.ok(emptyProfile.directions.every((d) => d.totalMatchCount === 0));
+
+  const incompleteProfile = selectLocalFallbackDirections(DIRECTIONS_CATALOG, ['Finance'], []);
+  assert.equal(incompleteProfile.directions.length, 6);
+  assert.equal(incompleteProfile.directions[0].id, 'data-storytelling-finance');
 });

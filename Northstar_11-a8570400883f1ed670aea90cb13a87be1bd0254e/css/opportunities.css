@@ -147,6 +147,13 @@
   color: var(--secondary-900);
 }
 
+.diversity-summary {
+  margin: 0 0 var(--space-3);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--secondary-600);
+}
+
 /* =========================================
    SELECTION STATUS
 ========================================= */
@@ -277,6 +284,7 @@
 }
 
 .sample-tag,
+.cluster-tag,
 .selected-badge,
 .fit-score {
   display: inline-flex;
@@ -293,6 +301,12 @@
   color: var(--neutral-700);
 }
 
+.cluster-tag {
+  background: var(--primary-50);
+  color: var(--primary-700);
+  border: 1px solid var(--primary-100);
+}
+
 .selected-badge {
   background: var(--success-100);
   color: var(--success-700);
@@ -301,6 +315,12 @@
 .fit-score {
   background: var(--primary-100);
   color: var(--primary-900);
+}
+
+.selection-reason {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--neutral-700);
 }
 
 /* =========================================

@@ -36,6 +36,13 @@ export function getRecommendations(profile, opportunities) {
   });
 }
 
+export function discoverDirections(profile, { maxDirections = 6 } = {}) {
+  return requestJson('/discovery/directions', {
+    method: 'POST',
+    body: JSON.stringify({ profile, maxDirections }),
+  });
+}
+
 export function searchResearch({ query, maxResults = 5, topic = 'general', timeRange = null }) {
   return requestJson('/research/search', {
     method: 'POST',
