@@ -4,12 +4,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.catalog import ResourceProfile, load_catalog_dicts
+from app.discovery_signals import build_profile_insights
 from app.schemas import (
     DirectionAnalysis,
     DiscoveryDirection,
     DiscoveryRequest,
     DiscoveryResponse,
     DiversitySummary,
+    ProfileInsights,
     ProfilePayload,
     ScoreBreakdown,
     ScoreDimension,
@@ -46,6 +48,12 @@ def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) ->
     else:
         uncertainties.append("No specific interests were provided yet, so relevance to your curiosity is unverified.")
 
+    inferred_themes = signals.get("inferred_theme_names") or []
+    if not matched_interests and inferred_themes:
+        uncertainties.append(
+            "Themes inferred from your open-ended wording are exploratory hypotheses, not confirmed interests or proven abilities."
+        )
+
     if skill_gaps:
         uncertainties.append(
             f"Key skills ({', '.join(skill_gaps[:3])}) have not been demonstrated in your profile yet."
@@ -64,7 +72,7 @@ def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) ->
     return uncertainties
 
 
-def _selection_reason(item: dict[str, Any]) -> str:
+def _selection_reason(item: dict[str, Any], *, has_industries_or_activities: bool = True) -> str:
     cluster = str(item.get("domainCluster") or item.get("id") or "general").replace("-", " ")
     matched_interests = item.get("matchedInterests") or []
     matched_goals = item.get("matchedGoals") or []
@@ -78,7 +86,9 @@ def _selection_reason(item: dict[str, Any]) -> str:
     if matched_goals:
         return f"Broadens your options into {cluster} while supporting your goal ({matched_goals[0]})."
     if fit_score > 0:
-        return f"Broadens your options across {cluster} based on context from your industries or activities."
+        if has_industries_or_activities:
+            return f"Broadens your options across {cluster} based on context from your industries or activities."
+        return f"Exploratory lead in {cluster} based on inferred cues from your written notes."
     return f"Included as an accessible baseline direction in {cluster} so options are not narrowed prematurely."
 
 
@@ -92,6 +102,8 @@ def _feasibility_tiebreaker(item: dict[str, Any]) -> int:
 def select_diverse_directions(
     scored_items: list[dict[str, Any]],
     max_directions: int,
+    *,
+    has_industries_or_activities: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Select directions using cluster-diverse round-robin without collapsing to a single niche."""
     if max_directions <= 0 or not scored_items:
@@ -127,7 +139,9 @@ def select_diverse_directions(
         if cluster in used_clusters:
             continue
         enriched = dict(item)
-        enriched["selectionReason"] = _selection_reason(enriched)
+        enriched["selectionReason"] = _selection_reason(
+            enriched, has_industries_or_activities=has_industries_or_activities
+        )
         selected.append(enriched)
         selected_ids.add(enriched["id"])
         used_clusters.add(cluster)
@@ -139,7 +153,9 @@ def select_diverse_directions(
         if item["id"] in selected_ids:
             continue
         enriched = dict(item)
-        enriched["selectionReason"] = _selection_reason(enriched)
+        enriched["selectionReason"] = _selection_reason(
+            enriched, has_industries_or_activities=has_industries_or_activities
+        )
         selected.append(enriched)
         selected_ids.add(enriched["id"])
 
@@ -187,7 +203,15 @@ def discover_directions(
         item["uncertainties"] = build_uncertainties(item, signals)
         scored.append(item)
 
-    selected, diversity_summary = select_diverse_directions(scored, max_directions)
+    has_industries_or_activities = bool(
+        signals.get("industries") or signals.get("activities")
+    )
+    selected, diversity_summary = select_diverse_directions(
+        scored,
+        max_directions,
+        has_industries_or_activities=has_industries_or_activities,
+    )
+    profile_insights = build_profile_insights(signals)
 
     return {
         "mode": "transparent-rules",
@@ -196,5 +220,6 @@ def discover_directions(
             "not career verdicts, proven skill assessments, or verified market forecasts."
         ),
         "diversitySummary": diversity_summary,
+        "profileInsights": profile_insights,
         "directions": selected,
     }

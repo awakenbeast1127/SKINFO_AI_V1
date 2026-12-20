@@ -4,7 +4,16 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.main import app
-from app.schemas import OpportunityInput, ProfilePayload, RawSourceInput
+from app.schemas import (
+    ActiveConstraint,
+    DiscoveryResponse,
+    ExtractedTheme,
+    MissingSignal,
+    OpportunityInput,
+    ProfileInsights,
+    ProfilePayload,
+    RawSourceInput,
+)
 
 
 class ProfilePayloadValidationTests(unittest.TestCase):
@@ -106,6 +115,96 @@ class ProfilePayloadValidationTests(unittest.TestCase):
         # Exceeding goalOther (301 > 300)
         with self.assertRaises(ValidationError):
             ProfilePayload.model_validate({"goalOther": "g" * 301})
+
+        # discoveryPrompt boundary: 1000 allowed, 1001 rejected, non-string rejected
+        ok_prompt = ProfilePayload.model_validate({"discoveryPrompt": "p" * 1000})
+        self.assertEqual(len(ok_prompt.discoveryPrompt), 1000)
+        with self.assertRaises(ValidationError):
+            ProfilePayload.model_validate({"discoveryPrompt": "p" * 1001})
+        with self.assertRaises(ValidationError):
+            ProfilePayload.model_validate({"discoveryPrompt": ["not", "a", "string"]})
+
+    def test_profile_insights_typed_schemas_enforce_bounds_and_source_literals(self):
+        valid = ProfileInsights.model_validate(
+            {
+                "explicitInterests": ["Design"],
+                "inferredThemes": [
+                    {
+                        "theme": "Science",
+                        "source": "inferred_natural_language",
+                        "matchedCues": ["biology"],
+                        "note": "Exploratory cue only.",
+                    }
+                ],
+                "extractedThemes": [
+                    {
+                        "theme": "Design",
+                        "source": "explicit_interest",
+                        "matchedCues": [],
+                        "note": "Selected directly.",
+                    }
+                ],
+                "activeConstraints": [
+                    {
+                        "kind": "equipment",
+                        "level": "constrained",
+                        "label": "Phone-first access",
+                        "detail": "Mainly using a phone.",
+                    }
+                ],
+                "missingSignals": [
+                    {
+                        "field": "skills",
+                        "label": "Skills not listed",
+                        "detail": "Add existing skills to sharpen skill gaps.",
+                    }
+                ],
+                "summaryNote": "Transparent summary.",
+            }
+        )
+        self.assertEqual(valid.explicitInterests, ["Design"])
+        self.assertEqual(valid.inferredThemes[0].source, "inferred_natural_language")
+
+        # Reject invalid theme source literal
+        with self.assertRaises(ValidationError):
+            ExtractedTheme.model_validate({"theme": "Science", "source": "confirmed_ai"})
+
+        # Reject oversized matchedCues (> 8 items)
+        with self.assertRaises(ValidationError):
+            ExtractedTheme.model_validate(
+                {
+                    "theme": "Science",
+                    "source": "inferred_natural_language",
+                    "matchedCues": [f"cue{i}" for i in range(9)],
+                }
+            )
+
+        # Reject invalid ActiveConstraint / MissingSignal literals
+        with self.assertRaises(ValidationError):
+            ActiveConstraint.model_validate(
+                {"kind": "unknown", "level": "tight", "label": "X", "detail": "Y"}
+            )
+        with self.assertRaises(ValidationError):
+            MissingSignal.model_validate(
+                {"field": "invalidField", "label": "X", "detail": "Y"}
+            )
+
+        # M4.1 keeps DiscoveryResponse.mode strictly "transparent-rules"
+        with self.assertRaises(ValidationError):
+            DiscoveryResponse.model_validate(
+                {
+                    "mode": "llm-assisted",
+                    "disclaimer": "d",
+                    "diversitySummary": {
+                        "totalCandidatesEvaluated": 0,
+                        "selectedCount": 0,
+                        "distinctClustersRepresented": [],
+                        "clusterCount": 0,
+                        "note": "none",
+                    },
+                    "directions": [],
+                }
+            )
 
     def test_weekly_hours_equipment_and_budget_validation(self):
         for valid_hours in (1, 168, "1", "168", "", "  ", None):

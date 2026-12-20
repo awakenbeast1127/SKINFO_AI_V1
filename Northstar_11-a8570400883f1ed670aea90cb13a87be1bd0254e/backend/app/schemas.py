@@ -92,6 +92,7 @@ class ProfilePayload(BaseModel):
 
     interests: list[str] | str = Field(default_factory=list)
     customInterests: list[str] | str = Field(default_factory=list)
+    discoveryPrompt: str = ""
     industries: str = ""
     activities: str = ""
     technicalSkills: list[str] | str = ""
@@ -118,6 +119,7 @@ class ProfilePayload(BaseModel):
         return _validate_list_or_str(value, field_name=info.field_name, default_list=False)
 
     @field_validator(
+        "discoveryPrompt",
         "industries",
         "activities",
         "shortTermGoals",
@@ -320,6 +322,49 @@ class DirectionAnalysis(BaseModel):
     caveat: str
 
 
+class ExtractedTheme(BaseModel):
+    theme: str = Field(min_length=1, max_length=100)
+    source: Literal["explicit_interest", "inferred_natural_language"]
+    matchedCues: list[str] = Field(default_factory=list, max_length=8)
+    note: str = Field(default="", max_length=240)
+
+    @field_validator("matchedCues", mode="before")
+    @classmethod
+    def validate_matched_cues(cls, value: Any) -> list[str]:
+        return _validate_bounded_str_list(
+            value, field_name="matchedCues", max_items=8, max_item_length=80
+        )
+
+
+class ActiveConstraint(BaseModel):
+    kind: Literal["weekly_hours", "equipment", "budget", "personal_consideration"]
+    level: Literal["tight", "constrained", "adaptable", "noted"]
+    label: str = Field(min_length=1, max_length=100)
+    detail: str = Field(min_length=1, max_length=280)
+
+
+class MissingSignal(BaseModel):
+    field: Literal["interests", "goals", "skills", "weeklyHours", "equipment", "budget"]
+    label: str = Field(min_length=1, max_length=100)
+    detail: str = Field(min_length=1, max_length=280)
+
+
+class ProfileInsights(BaseModel):
+    explicitInterests: list[str] = Field(default_factory=list, max_length=30)
+    inferredThemes: list[ExtractedTheme] = Field(default_factory=list, max_length=12)
+    extractedThemes: list[ExtractedTheme] = Field(default_factory=list, max_length=24)
+    activeConstraints: list[ActiveConstraint] = Field(default_factory=list, max_length=8)
+    missingSignals: list[MissingSignal] = Field(default_factory=list, max_length=8)
+    summaryNote: str = Field(default="", max_length=320)
+
+    @field_validator("explicitInterests", mode="before")
+    @classmethod
+    def validate_explicit_interests(cls, value: Any) -> list[str]:
+        return _validate_bounded_str_list(
+            value, field_name="explicitInterests", max_items=30, max_item_length=100
+        )
+
+
 class DiversitySummary(BaseModel):
     totalCandidatesEvaluated: int
     selectedCount: int
@@ -355,6 +400,7 @@ class DiscoveryDirection(BaseModel):
     skills: list[str]
     paths: list[str]
     experiment: str
+    adaptedExperiment: str | None = Field(default=None, max_length=1000)
     interestTags: list[str]
     goalTags: list[str]
     learningPotential: str
@@ -393,6 +439,7 @@ class DiscoveryResponse(BaseModel):
     mode: Literal["transparent-rules"]
     disclaimer: str
     diversitySummary: DiversitySummary
+    profileInsights: ProfileInsights | None = None
     directions: list[DiscoveryDirection]
 
 

@@ -3,6 +3,15 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.discovery_signals import (
+    GENERIC_CONTEXT_STOPWORDS,
+    build_adapted_experiment,
+    extract_inferred_themes,
+    extract_positive_text_for_overlap,
+)
+
+_BROAD_EXPLORATORY_GOALS = frozenset({"explore possibilities"})
+
 _EMPTY_PROFILE_PHRASES = {
     "none",
     "none yet",
@@ -133,9 +142,18 @@ def _stem_token(token: str) -> str:
     return token
 
 
-def _extract_tokens(text: str, *, exclude_filler: bool = False) -> set[str]:
+def _extract_tokens(
+    text: str,
+    *,
+    exclude_filler: bool = False,
+    exclude_generic: bool = False,
+) -> set[str]:
     words = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", text.casefold())
-    ignored = _STOPWORDS | (_SKILL_FILLER_WORDS if exclude_filler else set())
+    ignored = set(_STOPWORDS)
+    if exclude_filler:
+        ignored |= _SKILL_FILLER_WORDS
+    if exclude_generic:
+        ignored |= GENERIC_CONTEXT_STOPWORDS
     return {_stem_token(w) for w in words if len(w) >= 2 and w not in ignored}
 
 
@@ -172,20 +190,40 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
         + _split_experience_clauses(data.get("projects"))
         + _split_experience_clauses(data.get("achievements"))
     )
+    explicit_interests = _dedupe_preserve(
+        _as_list(data.get("interests")) + _as_list(data.get("customInterests"))
+    )
+    discovery_prompt = str(data.get("discoveryPrompt") or "").strip()
+    industries = str(data.get("industries") or "").strip()
+    activities = str(data.get("activities") or "").strip()
     goal_other = str(data.get("goalOther") or "").strip()
+    short_term_goals = str(data.get("shortTermGoals") or "").strip()
+    long_term_goals = str(data.get("longTermGoals") or "").strip()
     goals = _dedupe_preserve(_as_list(data.get("goalTypes")) + ([goal_other] if goal_other else []))
+    inferred_themes = extract_inferred_themes(
+        explicit_interests=explicit_interests,
+        discovery_prompt=discovery_prompt,
+        industries=industries,
+        activities=activities,
+        short_term_goals=short_term_goals,
+        long_term_goals=long_term_goals,
+        goal_other=goal_other,
+    )
     return {
-        "interests": _dedupe_preserve(_as_list(data.get("interests")) + _as_list(data.get("customInterests"))),
+        "interests": explicit_interests,
+        "inferred_themes": inferred_themes,
+        "inferred_theme_names": [entry["theme"] for entry in inferred_themes],
+        "discovery_prompt": discovery_prompt,
         "goals": goals,
         "goal_other": goal_other,
-        "industries": str(data.get("industries") or "").strip(),
-        "activities": str(data.get("activities") or "").strip(),
+        "industries": industries,
+        "activities": activities,
         "technical_skills": _as_list(data.get("technicalSkills")),
         "soft_skills": _as_list(data.get("softSkills")),
         "experience": _as_list(data.get("projects")) + _as_list(data.get("achievements")),
         "meaningful_skill_entries": meaningful_entries,
-        "short_term_goals": str(data.get("shortTermGoals") or "").strip(),
-        "long_term_goals": str(data.get("longTermGoals") or "").strip(),
+        "short_term_goals": short_term_goals,
+        "long_term_goals": long_term_goals,
         "weekly_hours": _parse_weekly_hours(data.get("weeklyHours")),
         "equipment": _normalise(data.get("equipment")),
         "budget": _normalise(data.get("budget")),
@@ -288,21 +326,57 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     matched_interests = [x for x in interest_tags if _normalise(x) in interests]
     matched_goals = [x for x in goal_tags if _normalise(x) in goals]
 
+    inferred_themes = signals.get("inferred_themes") or []
+    inferred_by_norm = {_normalise(entry.get("theme")): entry for entry in inferred_themes}
+    matched_inferred_themes = [
+        x for x in interest_tags if _normalise(x) in inferred_by_norm and x not in matched_interests
+    ]
+
     item_text = f"{item.get('title', '')} {item.get('description', '')} {' '.join(interest_tags)}".casefold()
-    item_stems = _extract_tokens(item_text, exclude_filler=True)
-    context_text = f"{signals['industries']} {signals['activities']}".strip()
-    context_stems = _extract_tokens(context_text, exclude_filler=True) if context_text else set()
+    item_stems = _extract_tokens(item_text, exclude_filler=True, exclude_generic=True)
+
+    raw_context_text = " ".join(
+        part
+        for part in (
+            signals.get("industries", ""),
+            signals.get("activities", ""),
+            signals.get("discovery_prompt", ""),
+        )
+        if part
+    )
+    positive_context_text = extract_positive_text_for_overlap(raw_context_text)
+    context_stems = (
+        _extract_tokens(positive_context_text, exclude_filler=True, exclude_generic=True)
+        if positive_context_text
+        else set()
+    )
     context_overlap = sorted(item_stems & context_stems)
 
-    goal_other_stems = _extract_tokens(signals["goal_other"], exclude_filler=True) if signals["goal_other"] else set()
+    positive_goal_other = extract_positive_text_for_overlap(signals.get("goal_other", ""))
+    goal_other_stems = (
+        _extract_tokens(positive_goal_other, exclude_filler=True, exclude_generic=True)
+        if positive_goal_other
+        else set()
+    )
     goal_other_overlap = sorted(item_stems & goal_other_stems)
+
+    positive_written_goals = extract_positive_text_for_overlap(
+        f"{signals.get('short_term_goals', '')} {signals.get('long_term_goals', '')}"
+    )
+    written_goal_stems = (
+        _extract_tokens(positive_written_goals, exclude_filler=True, exclude_generic=True)
+        if positive_written_goals
+        else set()
+    )
+    written_goal_overlap = sorted(item_stems & written_goal_stems)
+    goal_text_overlap = sorted(set(goal_other_overlap) | set(written_goal_overlap))
 
     skill_entries = signals.get("meaningful_skill_entries") or []
     known = [x for x in required if _skill_matches_experience(x, skill_entries)]
     gaps = [x for x in required if x not in known]
 
-    # 1. Interest alignment (0-35 when provided)
-    has_interest_info = bool(interests or context_stems)
+    # 1. Interest alignment (0-35 when provided; natural-language inferences stay conservatively capped)
+    has_interest_info = bool(interests or inferred_by_norm or context_stems)
     if not has_interest_info:
         interest_score, interest_max, interest_status = 0, 0, "not_provided"
     else:
@@ -311,33 +385,50 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         if interest_target > 0 and len(matched_interests) >= interest_target:
             interest_score = 35
         elif matched_interests:
-            interest_score = min(35, len(matched_interests) * 18 + (5 if context_overlap else 0))
+            interest_score = min(
+                35,
+                len(matched_interests) * 18 + (5 if (context_overlap or matched_inferred_themes) else 0),
+            )
+        elif matched_inferred_themes:
+            # Conservative cap for inferred natural-language themes: always below explicit matches.
+            interest_score = min(16, 12 + (4 if len(matched_inferred_themes) >= 2 else 0))
         elif context_overlap:
             interest_score = 10
         else:
             interest_score = 0
-        interest_status = (
-            "strong" if interest_score >= 25
-            else "moderate" if interest_score >= 15
-            else "weak" if interest_score > 0
-            else "not_matched"
-        )
 
-    # 2. Goal alignment (0-25 when provided)
-    has_goal_info = bool(goals)
+        if matched_interests and interest_score >= 25:
+            interest_status = "strong"
+        elif interest_score >= 15:
+            interest_status = "moderate"
+        elif interest_score > 0:
+            interest_status = "weak"
+        else:
+            interest_status = "not_matched"
+
+    # 2. Goal alignment (0-25 when provided; includes short/long-term goals while limiting broad-goal inflation)
+    has_goal_info = bool(goals or goal_other_stems or written_goal_stems)
     if not has_goal_info:
         goal_score, goal_max, goal_status = 0, 0, "not_provided"
     else:
         goal_max = 25
         goal_target = min(2, len(goal_tags)) if goal_tags else 0
-        if goal_target > 0 and len(matched_goals) >= goal_target:
+        only_broad_exploratory = bool(matched_goals) and all(
+            _normalise(g) in _BROAD_EXPLORATORY_GOALS for g in matched_goals
+        )
+        if only_broad_exploratory:
+            goal_score = min(12, 8 + (4 if goal_text_overlap else 0))
+        elif goal_target > 0 and len(matched_goals) >= goal_target:
             goal_score = 25
         elif matched_goals:
-            goal_score = min(25, len(matched_goals) * 13 + (5 if goal_other_overlap else 0))
+            goal_score = min(25, len(matched_goals) * 13 + (5 if goal_text_overlap else 0))
         elif goal_other_overlap:
             goal_score = 10
+        elif written_goal_overlap:
+            goal_score = 8
         else:
             goal_score = 0
+
         goal_status = (
             "strong" if goal_score >= 25
             else "moderate" if goal_score >= 13
@@ -359,7 +450,7 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     resource_dim, resource_notes, resource_steps = _evaluate_resource_compatibility(signals, item)
     time_dim, time_notes, time_steps = _evaluate_time_feasibility(signals)
 
-    # Profile fit normalization over provided alignment dimensions (requires interests or goals)
+    # Profile fit normalization over provided alignment dimensions (requires interests, goals, or specific NL signals)
     alignment_dims = [
         ("interestAlignment", interest_score, interest_max, interest_status != "not_provided"),
         ("goalAlignment", goal_score, goal_max, goal_status != "not_provided"),
@@ -390,39 +481,111 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     strengths = list(matched_interests) + list(matched_goals)
     if known:
         strengths.append(f"Existing skills: {', '.join(known)}")
+    if matched_inferred_themes:
+        inferred_cues: list[str] = []
+        for theme_name in matched_inferred_themes[:2]:
+            entry = inferred_by_norm.get(_normalise(theme_name), {})
+            inferred_cues.extend(entry.get("matchedCues") or [])
+        cue_suffix = f" from '{', '.join(inferred_cues[:3])}'" if inferred_cues else ""
+        strengths.append(
+            f"Inferred exploratory theme ({', '.join(matched_inferred_themes[:2])}{cue_suffix}) — verify whether this fits you"
+        )
     if context_overlap:
-        strengths.append(f"Connects with your industries/activities ({', '.join(context_overlap[:3])})")
-    if goal_other_overlap:
-        strengths.append(f"Relates to your stated goal ({', '.join(goal_other_overlap[:3])})")
+        strengths.append(f"Connects with your industries/notes ({', '.join(context_overlap[:3])})")
+    if goal_text_overlap:
+        strengths.append(f"Relates to your stated goals ({', '.join(goal_text_overlap[:3])})")
 
-    next_steps = [f"Investigate the basics of {x}." for x in gaps[:3]]
+    title = str(item.get("title") or "This direction").strip()
+    adapted_experiment = build_adapted_experiment(item, signals)
+
+    next_steps: list[str] = []
+    catalog_steps = _as_list(item.get("nextExplorationSteps"))
+    for step in catalog_steps[:2]:
+        if step not in next_steps:
+            next_steps.append(step)
+    if gaps:
+        gap_focus = ", ".join(gaps[:2])
+        next_steps.append(
+            f"Practice {gap_focus} through a small hands-on exercise tied to {title}."
+        )
     for step in resource_steps + time_steps:
         if step not in next_steps:
             next_steps.append(step)
     if not next_steps:
         next_steps = ["Talk to someone working in this area and validate whether the day-to-day work interests you."]
 
-    summary_parts = []
-    if matched_interests or matched_goals:
-        summary_parts.append("Aligns with your selected interests and goals.")
-    elif context_overlap:
-        summary_parts.append("Shows partial overlap with the industries or activities you mentioned.")
-    elif interests or goals:
-        summary_parts.append("Limited direct overlap with the interests and goals you selected.")
+    summary_parts: list[str] = []
+    if matched_interests and known:
+        summary_parts.append(
+            f"{title} connects your explicit interest in {', '.join(matched_interests[:2])} "
+            f"with existing skills ({', '.join(known[:2])})."
+        )
+    elif matched_interests:
+        gap_note = f"; testing {', '.join(gaps[:2])} will help validate whether it suits you" if gaps else ""
+        summary_parts.append(
+            f"{title} aligns with your explicit interest in {', '.join(matched_interests[:2])}{gap_note}."
+        )
+    elif matched_inferred_themes:
+        summary_parts.append(
+            f"{title} surfaced from conservative exploratory cues ({', '.join(matched_inferred_themes[:2])}) "
+            "inferred from your written notes — treat as a lead to verify, not a confirmed match."
+        )
+    elif context_overlap or goal_text_overlap:
+        overlap_preview = ", ".join((context_overlap + goal_text_overlap)[:3])
+        summary_parts.append(
+            f"{title} shows partial overlap with specific wording in your notes or goals ({overlap_preview})."
+        )
+    elif matched_goals:
+        summary_parts.append(
+            f"{title} supports your goal ({matched_goals[0]}) as a broader exploratory option outside your listed interests."
+        )
+    elif interests or goals or inferred_by_norm:
+        summary_parts.append(
+            f"{title} has limited direct overlap with your current profile signals and is shown as a contrasting baseline."
+        )
     else:
-        summary_parts.append("Provide interests or goals to score direction alignment.")
+        summary_parts.append("Provide interests, goals, or a short exploration note to score direction alignment.")
 
-    if resource_dim["status"] == "constrained" and (matched_interests or matched_goals):
+    has_positive_alignment = bool(matched_interests or matched_goals or matched_inferred_themes)
+    if resource_dim["status"] == "constrained" and has_positive_alignment:
         summary_parts.append("Profile alignment is stronger than current device compatibility, so start with low-hardware steps.")
-    elif time_dim["status"] == "tight" and (matched_interests or matched_goals):
+    elif time_dim["status"] == "tight" and has_positive_alignment:
         summary_parts.append("Profile alignment is solid, though your weekly hours suggest pacing this into small micro-steps.")
 
     caveats = [
         "This score is a transparent heuristic across provided alignment dimensions — not a validated prediction or live market-demand measure. Execution feasibility (resources and time) is evaluated separately."
     ]
+    if matched_inferred_themes and not matched_interests:
+        caveats.append(
+            "Natural-language themes were inferred conservatively from your wording and should be treated as exploratory cues rather than confirmed preferences."
+        )
     caveats.extend(resource_notes + time_notes)
     if signals["limitations"]:
-        caveats.append("Remember to factor in your personal considerations when choosing your weekly pace.")
+        caveats.append("Remember to factor in your noted personal considerations when choosing your weekly pace.")
+
+    interest_detail_parts: list[str] = []
+    if has_interest_info:
+        if matched_interests:
+            interest_detail_parts.append(f"Matched {len(matched_interests)} explicit interest tag(s)")
+        elif matched_inferred_themes:
+            interest_detail_parts.append(
+                f"Inferred {len(matched_inferred_themes)} exploratory theme(s) from written notes ({', '.join(matched_inferred_themes[:2])})"
+            )
+        else:
+            interest_detail_parts.append("Matched 0 explicit interest tag(s)")
+        if context_overlap:
+            interest_detail_parts.append(f"plus context ({', '.join(context_overlap[:3])})")
+        interest_detail = " ".join(interest_detail_parts) + "."
+    else:
+        interest_detail = "Interests and exploration notes were not provided; excluded from profile-fit denominator."
+
+    if has_goal_info:
+        goal_detail = f"Matched {len(matched_goals)} goal tag(s)"
+        if goal_text_overlap:
+            goal_detail += f" plus stated goals ({', '.join(goal_text_overlap[:3])})"
+        goal_detail += "."
+    else:
+        goal_detail = "Goals were not provided; excluded from profile-fit denominator."
 
     result = dict(item)
     result.update({
@@ -431,6 +594,7 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         "matchedGoals": matched_goals,
         "knownSkills": known,
         "skillGaps": gaps,
+        "adaptedExperiment": adapted_experiment,
         "scoringMeta": {
             "profileFitScore": score,
             "earnedAlignmentPoints": earned_alignment,
@@ -446,22 +610,14 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
                 "max": interest_max,
                 "status": interest_status,
                 "includedInProfileFit": "interestAlignment" in included_dims,
-                "detail": (
-                    f"Matched {len(matched_interests)} interest tag(s)" + (f" plus context ({', '.join(context_overlap[:3])})." if context_overlap else ".")
-                    if has_interest_info
-                    else "Interests and industries were not provided; excluded from profile-fit denominator."
-                ),
+                "detail": interest_detail,
             },
             "goalAlignment": {
                 "score": goal_score,
                 "max": goal_max,
                 "status": goal_status,
                 "includedInProfileFit": "goalAlignment" in included_dims,
-                "detail": (
-                    f"Matched {len(matched_goals)} goal tag(s)" + (f" plus custom goal ({', '.join(goal_other_overlap[:3])})." if goal_other_overlap else ".")
-                    if has_goal_info
-                    else "Goals were not provided; excluded from profile-fit denominator."
-                ),
+                "detail": goal_detail,
             },
             "skillAlignment": {
                 "score": skill_score,
