@@ -14,8 +14,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.catalog import CatalogLoadError
 from app.config import APP_VERSION, Settings, get_settings
-from app.discovery import discover_directions
+from app.discovery import discover_directions, discover_directions_with_providers
 from app.evidence import evaluate_evidence
+from app.intelligence import (
+    DeterministicUnderstandingProvider,
+    StudentUnderstandingProvider,
+)
 from app.llm import _llm_enrich, enrich_recommendations_with_llm
 from app.middleware import (
     RequestContextMiddleware,
@@ -39,6 +43,8 @@ from app.schemas import (
     ResearchSearchResponse,
 )
 from app.scoring import _profile_signals, _score_opportunity
+
+_DEFAULT_DISCOVER_DIRECTIONS = discover_directions
 
 
 def _get_settings() -> dict[str, Any]:
@@ -128,8 +134,16 @@ def _register_exception_handlers(application: FastAPI) -> None:
         )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    supplemental_understanding_provider: StudentUnderstandingProvider | None = None,
+    understanding_timeout_seconds: float = 5.0,
+) -> FastAPI:
     boot_settings = settings or get_settings()
+    # Non-replaceable M4.1 deterministic baseline; supplemental_understanding_provider
+    # defaults to None in production and can only augment via Layer 4 validation.
+    deterministic_understanding_provider = DeterministicUnderstandingProvider()
 
     application = FastAPI(
         title="Skinfo AI API",
@@ -139,6 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.http_client = None
     application.state.rate_limiter = SlidingWindowRateLimiter()
+    application.state.deterministic_understanding_provider = deterministic_understanding_provider
+    application.state.supplemental_understanding_provider = supplemental_understanding_provider
 
     # Middleware onion (last added = outermost):
     # RequestContextMiddleware -> CORSMiddleware -> RequestSizeLimitMiddleware -> FastAPI routes
@@ -302,12 +318,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     async def discovery_directions(request: DiscoveryRequest) -> DiscoveryResponse:
         try:
-            payload = discover_directions(
-                request.profile.model_dump(),
-                max_directions=request.maxDirections,
-                signals_fn=_profile_signals,
-                score_fn=_score_opportunity,
-            )
+            if discover_directions is not _DEFAULT_DISCOVER_DIRECTIONS:
+                payload = discover_directions(
+                    request.profile.model_dump(),
+                    max_directions=request.maxDirections,
+                    signals_fn=_profile_signals,
+                    score_fn=_score_opportunity,
+                )
+            else:
+                payload = await discover_directions_with_providers(
+                    request.profile.model_dump(),
+                    max_directions=request.maxDirections,
+                    deterministic_provider=deterministic_understanding_provider,
+                    supplemental_provider=supplemental_understanding_provider,
+                    timeout_seconds=understanding_timeout_seconds,
+                    score_fn=_score_opportunity,
+                )
             return DiscoveryResponse.model_validate(payload)
         except CatalogLoadError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc

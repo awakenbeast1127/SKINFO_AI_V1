@@ -5,6 +5,10 @@ from typing import Any, Callable
 
 from app.catalog import ResourceProfile, load_catalog_dicts
 from app.discovery_signals import build_profile_insights
+from app.intelligence.contracts import StudentUnderstandingProvider, snapshot_from_profile
+from app.intelligence.deterministic_providers import DeterministicUnderstandingProvider
+from app.intelligence.orchestrator import DiscoveryExecutionMode, resolve_student_profile
+from app.intelligence.projection import project_profile_to_scoring_signals
 from app.schemas import (
     DirectionAnalysis,
     DiscoveryDirection,
@@ -314,22 +318,17 @@ def select_diverse_directions(
     return selected, summary
 
 
-def discover_directions(
-    profile: dict[str, Any] | ProfilePayload,
+def _discover_from_signals(
+    signals: dict[str, Any],
     *,
     max_directions: int = 6,
     catalog_path: str | Path | None = None,
-    signals_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     score_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+    mode: DiscoveryExecutionMode = "transparent-rules",
 ) -> dict[str, Any]:
-    """Deterministically generate, score, diversify, and annotate discovery directions."""
-    if signals_fn is None or score_fn is None:
-        default_signals_fn, default_score_fn = _default_scoring_helpers()
-        signals_fn = signals_fn or default_signals_fn
-        score_fn = score_fn or default_score_fn
+    if score_fn is None:
+        _, score_fn = _default_scoring_helpers()
 
-    profile_dict = profile.model_dump() if isinstance(profile, ProfilePayload) else profile
-    signals = signals_fn(profile_dict)
     catalog_items = load_catalog_dicts(catalog_path)
 
     scored: list[dict[str, Any]] = []
@@ -353,7 +352,7 @@ def discover_directions(
     profile_insights = build_profile_insights(signals)
 
     return {
-        "mode": "transparent-rules",
+        "mode": mode,
         "disclaimer": (
             "Directions are exploratory options grounded in your profile and a curated baseline catalog — "
             "not career verdicts, proven skill assessments, or verified market forecasts."
@@ -362,3 +361,63 @@ def discover_directions(
         "profileInsights": profile_insights,
         "directions": selected,
     }
+
+
+def discover_directions(
+    profile: dict[str, Any] | ProfilePayload,
+    *,
+    max_directions: int = 6,
+    catalog_path: str | Path | None = None,
+    signals_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    score_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Deterministically generate, score, diversify, and annotate discovery directions."""
+    if signals_fn is None or score_fn is None:
+        default_signals_fn, default_score_fn = _default_scoring_helpers()
+        signals_fn = signals_fn or default_signals_fn
+        score_fn = score_fn or default_score_fn
+
+    profile_dict = profile.model_dump() if isinstance(profile, ProfilePayload) else profile
+    signals = signals_fn(profile_dict)
+    return _discover_from_signals(
+        signals,
+        max_directions=max_directions,
+        catalog_path=catalog_path,
+        score_fn=score_fn,
+        mode="transparent-rules",
+    )
+
+
+async def discover_directions_with_providers(
+    profile: dict[str, Any] | ProfilePayload,
+    *,
+    max_directions: int = 6,
+    catalog_path: str | Path | None = None,
+    deterministic_provider: StudentUnderstandingProvider | None = None,
+    supplemental_provider: StudentUnderstandingProvider | None = None,
+    timeout_seconds: float = 5.0,
+    score_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Run Layer 2 -> Layer 4 -> Layer 5 discovery over the curated 12-direction catalog.
+
+    Always runs deterministic_provider first as the non-replaceable M4.1 baseline.
+    Curated catalog remains the sole runtime candidate source in M4.2.
+    """
+    profile_dict = profile.model_dump() if isinstance(profile, ProfilePayload) else profile
+    snapshot = snapshot_from_profile(profile_dict)
+    baseline_provider = deterministic_provider or DeterministicUnderstandingProvider()
+
+    resolution = await resolve_student_profile(
+        snapshot,
+        deterministic_provider=baseline_provider,
+        supplemental_provider=supplemental_provider,
+        timeout_seconds=timeout_seconds,
+    )
+    signals = project_profile_to_scoring_signals(resolution.profile, snapshot)
+    return _discover_from_signals(
+        signals,
+        max_directions=max_directions,
+        catalog_path=catalog_path,
+        score_fn=score_fn,
+        mode=resolution.mode,
+    )

@@ -189,11 +189,12 @@ class ProfilePayloadValidationTests(unittest.TestCase):
                 {"field": "invalidField", "label": "X", "detail": "Y"}
             )
 
-        # M4.1 keeps DiscoveryResponse.mode strictly "transparent-rules"
-        with self.assertRaises(ValidationError):
-            DiscoveryResponse.model_validate(
+        # M4.2 supports only "transparent-rules" and "hybrid" on DiscoveryResponse.mode
+        # (never advertising "llm-assisted" before an LLM-assisted runtime exists).
+        for supported_mode in ("transparent-rules", "hybrid"):
+            parsed_resp = DiscoveryResponse.model_validate(
                 {
-                    "mode": "llm-assisted",
+                    "mode": supported_mode,
                     "disclaimer": "d",
                     "diversitySummary": {
                         "totalCandidatesEvaluated": 0,
@@ -205,6 +206,24 @@ class ProfilePayloadValidationTests(unittest.TestCase):
                     "directions": [],
                 }
             )
+            self.assertEqual(parsed_resp.mode, supported_mode)
+
+        for unsupported_mode in ("llm-assisted", "custom-ai", ""):
+            with self.assertRaises(ValidationError):
+                DiscoveryResponse.model_validate(
+                    {
+                        "mode": unsupported_mode,
+                        "disclaimer": "d",
+                        "diversitySummary": {
+                            "totalCandidatesEvaluated": 0,
+                            "selectedCount": 0,
+                            "distinctClustersRepresented": [],
+                            "clusterCount": 0,
+                            "note": "none",
+                        },
+                        "directions": [],
+                    }
+                )
 
     def test_weekly_hours_equipment_and_budget_validation(self):
         for valid_hours in (1, 168, "1", "168", "", "  ", None):

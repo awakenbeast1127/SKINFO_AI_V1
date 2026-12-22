@@ -436,7 +436,7 @@ class RecommendationsResponse(BaseModel):
 
 
 class DiscoveryResponse(BaseModel):
-    mode: Literal["transparent-rules"]
+    mode: Literal["transparent-rules", "hybrid"]
     disclaimer: str
     diversitySummary: DiversitySummary
     profileInsights: ProfileInsights | None = None
