@@ -3,16 +3,19 @@ import unittest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.main import app
+from app.main import app, create_app
 from app.schemas import (
     ActiveConstraint,
+    DiscoveryDirection,
     DiscoveryResponse,
     ExtractedTheme,
     MissingSignal,
     OpportunityInput,
+    ProfileConflictSummary,
     ProfileInsights,
     ProfilePayload,
     RawSourceInput,
+    RejectedThemeSummary,
 )
 
 
@@ -188,6 +191,87 @@ class ProfilePayloadValidationTests(unittest.TestCase):
             MissingSignal.model_validate(
                 {"field": "invalidField", "label": "X", "detail": "Y"}
             )
+
+        # M4.3 additive ProfileInsights fields default cleanly to [] for backward compatibility
+        self.assertEqual(valid.rejectedThemes, [])
+        self.assertEqual(valid.conflicts, [])
+
+        with_m43 = ProfileInsights.model_validate(
+            {
+                "explicitInterests": ["Technology"],
+                "rejectedThemes": [
+                    {
+                        "theme": "Technology",
+                        "scope": "field",
+                        "matchedCues": ["coding"],
+                        "note": "Excluded from profile fit based on your notes ('coding').",
+                    },
+                    {
+                        "theme": "heavy syntax",
+                        "scope": "activity",
+                        "matchedCues": ["heavy syntax"],
+                        "note": "Noted as an activity dislike ('heavy syntax'); does not block the broader field.",
+                    },
+                ],
+                "conflicts": [
+                    {
+                        "conflictId": "explicit-interest-conflict:technology",
+                        "kind": "explicit_interest_vs_rejection",
+                        "topic": "Technology",
+                        "summary": "Technology was selected while written notes rejected coding.",
+                        "clarificationQuestion": "Would you prefer to avoid it or explore a specific angle?",
+                    }
+                ],
+            }
+        )
+        self.assertEqual(len(with_m43.rejectedThemes), 2)
+        self.assertEqual(with_m43.rejectedThemes[0].scope, "field")
+        self.assertEqual(with_m43.rejectedThemes[1].scope, "activity")
+        self.assertEqual(with_m43.conflicts[0].kind, "explicit_interest_vs_rejection")
+
+        # Validate RejectedThemeSummary & ProfileConflictSummary literal & bound checks
+        self.assertEqual(RejectedThemeSummary(theme="Finance").scope, "field")
+        with self.assertRaises(ValidationError):
+            RejectedThemeSummary.model_validate({"theme": "Finance", "scope": "invalid"})
+        with self.assertRaises(ValidationError):
+            RejectedThemeSummary.model_validate(
+                {"theme": "Finance", "matchedCues": [f"c{i}" for i in range(9)]}
+            )
+        with self.assertRaises(ValidationError):
+            ProfileConflictSummary.model_validate(
+                {
+                    "conflictId": "c1",
+                    "kind": "unknown_kind",
+                    "topic": "Finance",
+                    "summary": "s",
+                    "clarificationQuestion": "q",
+                }
+            )
+        with self.assertRaises(ValidationError):
+            ProfileInsights.model_validate(
+                {"rejectedThemes": [{"theme": f"T{i}"} for i in range(17)]}
+            )
+        with self.assertRaises(ValidationError):
+            ProfileInsights.model_validate(
+                {
+                    "conflicts": [
+                        {
+                            "conflictId": f"c{i}",
+                            "kind": "explicit_interest_vs_rejection",
+                            "topic": f"T{i}",
+                            "summary": "s",
+                            "clarificationQuestion": "q",
+                        }
+                        for i in range(11)
+                    ]
+                }
+            )
+
+        # DiscoveryDirection additive contrast/conflict flags default cleanly to False
+        self.assertIn("isRejectedContrast", DiscoveryDirection.model_fields)
+        self.assertIn("hasProfileConflict", DiscoveryDirection.model_fields)
+        self.assertFalse(DiscoveryDirection.model_fields["isRejectedContrast"].default)
+        self.assertFalse(DiscoveryDirection.model_fields["hasProfileConflict"].default)
 
         # M4.2 supports only "transparent-rules" and "hybrid" on DiscoveryResponse.mode
         # (never advertising "llm-assisted" before an LLM-assisted runtime exists).
@@ -405,6 +489,51 @@ class EndpointSchemaContractHttpTests(unittest.TestCase):
             json={"query": "student ai skills", "sources": [{}]},
         )
         self.assertEqual(empty_src.status_code, 422)
+
+    def test_cors_exposes_retry_after_and_request_headers_on_200_and_429(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(
+            os.environ,
+            {
+                "CORS_ALLOW_ORIGINS": "http://localhost:5173",
+                "RATE_LIMIT_ENABLED": "true",
+                "RATE_LIMIT_DISCOVERY_PER_MIN": "1",
+            },
+            clear=False,
+        ):
+            cors_client = TestClient(create_app())
+            ok_resp = cors_client.post(
+                "/api/v1/discovery/directions",
+                json={"profile": {}},
+                headers={"Origin": "http://localhost:5173"},
+            )
+            limited_resp = cors_client.post(
+                "/api/v1/discovery/directions",
+                json={"profile": {}},
+                headers={"Origin": "http://localhost:5173"},
+            )
+
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(limited_resp.status_code, 429)
+        for resp in (ok_resp, limited_resp):
+            exposed = {
+                h.strip().lower()
+                for h in resp.headers.get("access-control-expose-headers", "").split(",")
+                if h.strip()
+            }
+            self.assertTrue(
+                {
+                    "retry-after",
+                    "x-request-id",
+                    "x-ratelimit-limit",
+                    "x-ratelimit-remaining",
+                }.issubset(exposed),
+                msg=f"Missing exposed CORS headers on HTTP {resp.status_code}: {exposed}",
+            )
+        self.assertGreaterEqual(int(limited_resp.headers.get("retry-after", "0")), 1)
+        self.assertEqual(limited_resp.json()["error"]["code"], "rate_limit_exceeded")
 
 
 if __name__ == "__main__":

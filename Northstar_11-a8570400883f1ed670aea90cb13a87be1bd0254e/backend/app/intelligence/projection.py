@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.discovery_signals import format_rejected_theme_summary
 from app.intelligence.contracts import StudentInputSnapshot
 from app.intelligence.profile_model import StructuredStudentProfile
 from app.scoring import (
@@ -40,6 +41,50 @@ def project_profile_to_scoring_signals(
         }
     )
     field_rejected_norm = {_normalise(t) for t in field_rejected_themes}
+
+    rejected_theme_details: list[dict[str, Any]] = []
+    seen_rejected_keys: set[tuple[str, str]] = set()
+    for rej in profile.rejections:
+        theme_label = (
+            (rej.canonical_theme or rej.target)
+            if rej.scope == "field"
+            else rej.target
+        )
+        key = (_normalise(theme_label), rej.scope)
+        if not theme_label or key in seen_rejected_keys or len(rejected_theme_details) >= 16:
+            continue
+        seen_rejected_keys.add(key)
+
+        rej_cues: list[str] = []
+        seen_rej_cues: set[str] = set()
+        for ref in rej.provenance:
+            cues_src = ref.matched_evidence or (
+                [ref.evidence_excerpt] if ref.evidence_excerpt else []
+            )
+            for cue in cues_src:
+                cue_cf = cue.casefold()
+                if cue_cf not in seen_rej_cues and len(rej_cues) < 4:
+                    seen_rej_cues.add(cue_cf)
+                    rej_cues.append(cue)
+
+        rejected_theme_details.append(
+            format_rejected_theme_summary(
+                theme_label,
+                scope=rej.scope,
+                matched_cues=rej_cues,
+            )
+        )
+
+    profile_conflicts: list[dict[str, Any]] = [
+        {
+            "conflictId": c.conflict_id,
+            "kind": c.kind,
+            "topic": c.topic,
+            "summary": c.summary,
+            "clarificationQuestion": c.clarification_question,
+        }
+        for c in profile.conflicts[:10]
+    ]
 
     inferred_themes: list[dict[str, Any]] = []
     seen_inferred_norm: set[str] = set()
@@ -136,6 +181,8 @@ def project_profile_to_scoring_signals(
         "inferred_themes": inferred_themes[:12],
         "inferred_theme_names": [entry["theme"] for entry in inferred_themes[:12]],
         "rejected_themes": field_rejected_themes,
+        "rejected_theme_details": rejected_theme_details,
+        "profile_conflicts": profile_conflicts,
         "conflicted_written_goal_themes": conflicted_written_goal_themes,
         "discovery_prompt": snapshot.discovery_prompt,
         "goals": goals,

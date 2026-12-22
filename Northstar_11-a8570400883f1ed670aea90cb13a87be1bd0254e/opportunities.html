@@ -45,6 +45,85 @@
           </p>
         </section>
 
+        <section
+          class="panel prompt-panel"
+          id="discovery-prompt-panel"
+          aria-labelledby="prompt-panel-title"
+        >
+          <div class="panel-header">
+            <div>
+              <h2 id="prompt-panel-title">Describe what you want to explore</h2>
+              <p class="panel-subtitle">
+                Optional — share curiosities, dislikes, or real-world constraints in your own words.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary btn-small"
+              id="prompt-toggle-button"
+              aria-expanded="true"
+              aria-controls="prompt-panel-body"
+            >
+              Hide prompt
+            </button>
+          </div>
+
+          <div id="prompt-panel-body" class="prompt-panel-body">
+            <form id="discovery-prompt-form" class="prompt-form" novalidate>
+              <div class="prompt-field">
+                <div class="prompt-label-row">
+                  <label for="discovery-prompt" class="prompt-label">In your own words (optional)</label>
+                  <span id="discovery-prompt-count" class="char-counter" aria-live="off">0 / 1000</span>
+                </div>
+                <p class="hint" id="discovery-prompt-hint">
+                  Mention what interests you, what you want to avoid, or your weekly schedule. Press
+                  <strong>Update directions</strong> (or Ctrl+Enter) when ready.
+                </p>
+                <textarea
+                  id="discovery-prompt"
+                  name="discoveryPrompt"
+                  rows="3"
+                  maxlength="1000"
+                  aria-describedby="discovery-prompt-hint discovery-prompt-count"
+                  placeholder="For example: I enjoy biology and visual storytelling, not coding."
+                ></textarea>
+              </div>
+
+              <div class="starter-prompts" aria-label="Starter prompt ideas">
+                <span class="starter-prompts-label">Not sure what to write? Try an example:</span>
+                <div id="starter-prompt-chips" class="starter-chip-list"></div>
+              </div>
+
+              <p id="prompt-inline-notice" class="inline-notice" aria-live="polite" hidden></p>
+              <p id="storage-warning" class="inline-notice is-warning" aria-live="polite" hidden></p>
+
+              <div class="prompt-actions">
+                <button type="submit" class="btn btn-primary" id="update-directions-button">
+                  Update directions
+                </button>
+                <button type="button" class="btn btn-secondary" id="clear-prompt-button">
+                  Clear prompt
+                </button>
+                <a href="onboarding.html" class="text-button prompt-onboarding-link">
+                  Or complete 4-step onboarding
+                </a>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section
+          class="panel insights-panel"
+          id="profile-insights-panel"
+          aria-labelledby="insights-title"
+        >
+          <div class="panel-header">
+            <h2 id="insights-title">What Skinfo AI noticed</h2>
+            <span class="insights-mode-badge" id="insights-mode-badge" aria-live="polite"></span>
+          </div>
+          <div id="insights-content" class="insights-content"></div>
+        </section>
+
         <section class="panel" aria-labelledby="snapshot-title">
           <div class="panel-header">
             <h2 id="snapshot-title">Your profile snapshot</h2>
@@ -58,13 +137,27 @@
             <h2 id="directions-title">Directions to explore</h2>
             <p class="service-status" id="service-status" aria-live="polite"></p>
           </div>
-          <div class="sample-notice" id="api-mode-notice" role="note">
-            <strong>Local catalog preview — browser fallback mode.</strong>
-            Showing curated baseline directions ranked in your browser. Connecting to the Skinfo AI backend adds skill-gap, constraint-aware, and uncertainty analysis.
+
+          <div class="sample-notice" id="api-mode-notice" role="note" hidden></div>
+
+          <div class="discovery-error-banner" id="discovery-error-banner" hidden>
+            <div class="error-banner-body">
+              <div class="error-banner-alert" id="discovery-error-alert" role="alert"></div>
+              <p class="error-banner-countdown" id="discovery-error-countdown" aria-live="off" hidden></p>
+            </div>
+            <div class="error-banner-actions" id="discovery-error-actions"></div>
           </div>
+
+          <div
+            class="explorer-controls"
+            id="explorer-controls"
+            aria-label="Filter and sort directions"
+          ></div>
+
           <p class="diversity-summary" id="diversity-summary" aria-live="polite" hidden></p>
+          <p class="filter-count-status" id="filter-count-status" aria-live="polite" hidden></p>
           <div class="selection-status" id="selection-status" aria-live="polite"></div>
-          <div id="opportunity-list" class="opportunity-grid"></div>
+          <div id="opportunity-list" class="opportunity-grid" aria-busy="true"></div>
         </section>
 
         <div class="discovery-footer">

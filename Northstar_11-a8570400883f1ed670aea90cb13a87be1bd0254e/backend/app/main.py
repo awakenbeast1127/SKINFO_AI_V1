@@ -168,6 +168,12 @@ def create_app(
         allow_credentials=boot_settings.cors_allow_credentials,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "Accept", "X-Request-ID"],
+        expose_headers=[
+            "Retry-After",
+            "X-Request-ID",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+        ],
     )
     application.add_middleware(RequestContextMiddleware)
 

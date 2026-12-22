@@ -1749,6 +1749,94 @@ class GoalRejectionConsistencyTests(unittest.TestCase):
                 )
                 self.assertIn(raw_target["nextExplorationSteps"][0], target["analysis"]["nextSteps"])
 
+    def test_m43_profile_insights_projections_and_direction_contrast_conflict_flags(self):
+        # 1. Empty profile: empty rejectedThemes/conflicts, 0% fit, all contrast/conflict flags False
+        empty_res = discover_directions({}, max_directions=12)
+        self.assertEqual(empty_res["profileInsights"]["rejectedThemes"], [])
+        self.assertEqual(empty_res["profileInsights"]["conflicts"], [])
+        for direction in empty_res["directions"]:
+            self.assertEqual(direction["fitScore"], 0)
+            self.assertFalse(direction["isRejectedContrast"])
+            self.assertFalse(direction["hasProfileConflict"])
+
+        # 2. Pure rejection without conflict: rejectedThemes projected, only rejected primary flagged
+        rej_res = discover_directions(
+            {"discoveryPrompt": "I enjoy biology and visual storytelling, not coding."},
+            max_directions=12,
+        )
+        rej_insights = rej_res["profileInsights"]
+        self.assertEqual(rej_insights["conflicts"], [])
+        self.assertEqual(len(rej_insights["rejectedThemes"]), 1)
+        self.assertEqual(rej_insights["rejectedThemes"][0]["theme"], "Technology")
+        self.assertEqual(rej_insights["rejectedThemes"][0]["scope"], "field")
+        self.assertIn("coding", rej_insights["rejectedThemes"][0]["matchedCues"])
+
+        by_id_rej = {d["id"]: d for d in rej_res["directions"]}
+        self.assertTrue(by_id_rej["indie-web-microtools"]["isRejectedContrast"])
+        self.assertFalse(by_id_rej["indie-web-microtools"]["hasProfileConflict"])
+        self.assertEqual(by_id_rej["indie-web-microtools"]["fitScore"], 0)
+        for did, direction in by_id_rej.items():
+            if did != "indie-web-microtools":
+                self.assertFalse(direction["isRejectedContrast"])
+                self.assertFalse(direction["hasProfileConflict"])
+
+        # 3. Explicit interest vs rejection conflict (including secondary-tag direction conflict)
+        exp_conflict_res = discover_directions(
+            {
+                "interests": ["Science", "Technology"],
+                "discoveryPrompt": "I do not want coding.",
+            },
+            max_directions=12,
+        )
+        exp_insights = exp_conflict_res["profileInsights"]
+        self.assertEqual([r["theme"] for r in exp_insights["rejectedThemes"]], ["Technology"])
+        self.assertEqual(len(exp_insights["conflicts"]), 1)
+        c0 = exp_insights["conflicts"][0]
+        self.assertEqual(c0["conflictId"], "explicit-interest-conflict:technology")
+        self.assertEqual(c0["kind"], "explicit_interest_vs_rejection")
+        self.assertEqual(c0["topic"], "Technology")
+        self.assertTrue(c0["summary"])
+        self.assertTrue(c0["clarificationQuestion"])
+
+        by_id_exp = {d["id"]: d for d in exp_conflict_res["directions"]}
+        # Primary rejected + conflicted
+        self.assertTrue(by_id_exp["indie-web-microtools"]["isRejectedContrast"])
+        self.assertTrue(by_id_exp["indie-web-microtools"]["hasProfileConflict"])
+        # Secondary tag Technology conflicted, primary Science NOT rejected
+        self.assertFalse(by_id_exp["science-civic-research"]["isRejectedContrast"])
+        self.assertTrue(by_id_exp["science-civic-research"]["hasProfileConflict"])
+        self.assertGreater(by_id_exp["science-civic-research"]["fitScore"], 0)
+
+        # 4. Written goal vs rejection conflict via HTTP endpoint (and zero private keys)
+        client = TestClient(app)
+        http_resp = client.post(
+            "/api/v1/discovery/directions",
+            json={
+                "profile": {
+                    "discoveryPrompt": "I do not want coding.",
+                    "shortTermGoals": "Build a Python web app.",
+                },
+                "maxDirections": 12,
+            },
+        )
+        self.assertEqual(http_resp.status_code, 200)
+        payload = http_resp.json()
+        insights_http = payload["profileInsights"]
+        self.assertEqual([r["theme"] for r in insights_http["rejectedThemes"]], ["Technology"])
+        self.assertEqual(len(insights_http["conflicts"]), 1)
+        self.assertEqual(insights_http["conflicts"][0]["kind"], "written_goal_vs_rejection")
+        self.assertEqual(insights_http["conflicts"][0]["topic"], "Technology")
+        web_http = next(d for d in payload["directions"] if d["id"] == "indie-web-microtools")
+        self.assertTrue(web_http["isRejectedContrast"])
+        self.assertTrue(web_http["hasProfileConflict"])
+        self.assertEqual(web_http["fitScore"], 0)
+        for key in insights_http:
+            self.assertFalse(key.startswith("_"))
+        for r in insights_http["rejectedThemes"]:
+            self.assertFalse(any(k.startswith("_") for k in r))
+        for c in insights_http["conflicts"]:
+            self.assertFalse(any(k.startswith("_") for k in c))
+
 
 if __name__ == "__main__":
     unittest.main()

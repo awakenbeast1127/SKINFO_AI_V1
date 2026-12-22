@@ -97,6 +97,52 @@ def _locate_clause_excerpt(raw_text: str, clause_text: str) -> tuple[str, int | 
     return excerpt, start, start + len(excerpt)
 
 
+def _locate_negative_clause_excerpt(
+    raw_text: str,
+    clause_texts: list[str],
+    theme_name: str,
+    allowed_cues: list[str],
+) -> tuple[str, int | None, int | None]:
+    """Locate a verbatim excerpt and span for rejected cues strictly within negative clauses."""
+    if not raw_text:
+        return "", None, None
+
+    compiled = _COMPILED_BY_THEME.get(theme_name, ())
+    allowed_cf = {c.casefold() for c in allowed_cues}
+    cue_patterns = [
+        (cue, pat) for cue, pat in compiled if cue.casefold() in allowed_cf
+    ]
+
+    raw_cf = raw_text.casefold()
+    for clause_text in clause_texts:
+        cleaned = clause_text.strip()
+        if not cleaned:
+            continue
+        clause_start = raw_cf.find(cleaned.casefold())
+        if clause_start == -1:
+            continue
+        clause_slice = raw_text[clause_start : clause_start + len(cleaned)]
+        for _, pattern in cue_patterns:
+            match = pattern.search(clause_slice)
+            if match is not None:
+                abs_start = clause_start + match.start()
+                abs_end = clause_start + match.end()
+                return raw_text[abs_start:abs_end], abs_start, abs_end
+
+    # Fallback: search raw_text using only the negative-clause cues (never positive-clause cues)
+    for _, pattern in cue_patterns:
+        match = pattern.search(raw_text)
+        if match is not None:
+            return (
+                raw_text[match.start() : match.end()],
+                match.start(),
+                match.end(),
+            )
+
+    excerpt, start, end, _ = _locate_theme_excerpt(raw_text, theme_name, allowed_cues)
+    return excerpt, start, end
+
+
 class DeterministicUnderstandingProvider:
     """Non-replaceable M4.1 deterministic Layer 2 baseline provider.
 
@@ -172,23 +218,35 @@ class DeterministicUnderstandingProvider:
         proposed_rejections: list[RejectionSignal] = []
         for theme_name in sorted(lang.rejected_themes):
             compiled = _COMPILED_BY_THEME.get(theme_name, ())
+            canonical_neg_cues = list(lang.rejected_cues_by_theme.get(theme_name, ()))
             neg_fields: list[SourceFieldName] = []
-            neg_cues: list[str] = []
-            for clause in neg_clauses:
-                if clause.field_name not in _VALID_NL_FIELDS:
-                    continue
-                for cue, pattern in compiled:
+            neg_clauses_by_field: dict[SourceFieldName, list[str]] = {}
+            neg_cues_by_field: dict[SourceFieldName, list[str]] = {}
+
+            for cue, pattern in compiled:
+                for clause in neg_clauses:
+                    if clause.field_name not in _VALID_NL_FIELDS:
+                        continue
                     if pattern.search(clause.text):
-                        if clause.field_name not in neg_fields:
-                            neg_fields.append(clause.field_name)  # type: ignore[arg-type]
-                        if cue not in neg_cues and len(neg_cues) < 6:
-                            neg_cues.append(cue)
+                        fname: SourceFieldName = clause.field_name  # type: ignore[assignment]
+                        if fname not in neg_fields:
+                            neg_fields.append(fname)
+                        field_clauses = neg_clauses_by_field.setdefault(fname, [])
+                        if clause.text not in field_clauses:
+                            field_clauses.append(clause.text)
+                        field_cues = neg_cues_by_field.setdefault(fname, [])
+                        if cue not in field_cues and len(field_cues) < 4:
+                            field_cues.append(cue)
 
             rej_provs: list[ProvenanceRef] = []
             for field_name in neg_fields[:6]:
                 raw_text = raw_by_field.get(field_name, "")
-                excerpt, start, end, field_cues = _locate_theme_excerpt(
-                    raw_text, theme_name, neg_cues
+                field_neg_cues = neg_cues_by_field.get(field_name) or canonical_neg_cues
+                excerpt, start, end = _locate_negative_clause_excerpt(
+                    raw_text,
+                    neg_clauses_by_field.get(field_name, []),
+                    theme_name,
+                    field_neg_cues,
                 )
                 if not excerpt:
                     continue
@@ -199,7 +257,9 @@ class DeterministicUnderstandingProvider:
                         evidence_excerpt=excerpt,
                         span_start=start,
                         span_end=end,
-                        matched_evidence=(field_cues or neg_cues)[:6],
+                        matched_evidence=(
+                            canonical_neg_cues if not rej_provs else field_neg_cues
+                        )[:6],
                     )
                 )
             if rej_provs:

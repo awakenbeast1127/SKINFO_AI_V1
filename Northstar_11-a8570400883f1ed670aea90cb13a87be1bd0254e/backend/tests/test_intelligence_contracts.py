@@ -769,6 +769,148 @@ class M42IntelligenceContractsTests(unittest.TestCase):
         self.assertEqual(fb_resp.json()["mode"], "transparent-rules")
         self.assertEqual(fb_resp.json()["directions"][0]["id"], "science-civic-research")
 
+    def test_m43_hybrid_activity_rejection_non_blocking_and_field_conflict_projection(self):
+        # 1. Activity-scope rejection from grounded supplemental provider is exposed with
+        #    scope='activity' in profileInsights.rejectedThemes without blocking field scoring.
+        activity_mock = _MockSupplementalProvider(
+            name="mock_activity_rejection",
+            proposal=UnderstandingProposal(
+                provider_name="mock_activity_rejection",
+                proposed_rejections=[
+                    RejectionSignal(
+                        target="heavy syntax",
+                        canonical_theme="Technology",
+                        scope="activity",
+                        strength="soft_dislike",
+                        provenance=[
+                            ProvenanceRef(
+                                source_field="discoveryPrompt",
+                                source_type="inferred_llm",
+                                evidence_excerpt="avoiding heavy syntax",
+                                matched_evidence=["heavy syntax"],
+                            )
+                        ],
+                    )
+                ],
+            ),
+        )
+        activity_client = TestClient(
+            create_app(supplemental_understanding_provider=activity_mock)
+        )
+        act_resp = activity_client.post(
+            "/api/v1/discovery/directions",
+            json={
+                "profile": {
+                    "interests": ["Technology"],
+                    "discoveryPrompt": "I enjoy building small tools while avoiding heavy syntax.",
+                },
+                "maxDirections": 12,
+            },
+        )
+        self.assertEqual(act_resp.status_code, 200)
+        act_data = act_resp.json()
+        self.assertEqual(act_data["mode"], "hybrid")
+        self.assertEqual(act_data["profileInsights"]["conflicts"], [])
+        self.assertEqual(len(act_data["profileInsights"]["rejectedThemes"]), 1)
+        rej0 = act_data["profileInsights"]["rejectedThemes"][0]
+        self.assertEqual(rej0["theme"], "heavy syntax")
+        self.assertEqual(rej0["scope"], "activity")
+        self.assertIn("does not block", rej0["note"].lower())
+        web = next(d for d in act_data["directions"] if d["id"] == "indie-web-microtools")
+        self.assertFalse(web["isRejectedContrast"])
+        self.assertFalse(web["hasProfileConflict"])
+        self.assertGreater(web["fitScore"], 0)
+
+        # 2. Supplemental grounded field rejection against explicit chip projects conflict
+        #    and sets isRejectedContrast + hasProfileConflict on the affected direction.
+        field_conflict_mock = _MockSupplementalProvider(
+            name="mock_field_conflict",
+            proposal=UnderstandingProposal(
+                provider_name="mock_field_conflict",
+                proposed_rejections=[
+                    RejectionSignal(
+                        target="Finance",
+                        canonical_theme="Finance",
+                        scope="field",
+                        strength="explicit_rejection",
+                        provenance=[
+                            ProvenanceRef(
+                                source_field="discoveryPrompt",
+                                source_type="inferred_llm",
+                                evidence_excerpt="avoiding balance sheets",
+                                matched_evidence=["balance sheets"],
+                            )
+                        ],
+                    )
+                ],
+            ),
+        )
+        conflict_client = TestClient(
+            create_app(supplemental_understanding_provider=field_conflict_mock)
+        )
+        conf_resp = conflict_client.post(
+            "/api/v1/discovery/directions",
+            json={
+                "profile": {
+                    "interests": ["Finance"],
+                    "discoveryPrompt": "I prefer avoiding balance sheets altogether.",
+                },
+                "maxDirections": 12,
+            },
+        )
+        self.assertEqual(conf_resp.status_code, 200)
+        conf_data = conf_resp.json()
+        self.assertEqual(conf_data["mode"], "hybrid")
+        self.assertEqual(
+            [r["theme"] for r in conf_data["profileInsights"]["rejectedThemes"]],
+            ["Finance"],
+        )
+        self.assertEqual(conf_data["profileInsights"]["rejectedThemes"][0]["scope"], "field")
+        self.assertEqual(len(conf_data["profileInsights"]["conflicts"]), 1)
+        self.assertEqual(
+            conf_data["profileInsights"]["conflicts"][0]["kind"],
+            "explicit_interest_vs_rejection",
+        )
+        self.assertEqual(conf_data["profileInsights"]["conflicts"][0]["topic"], "Finance")
+        fin = next(d for d in conf_data["directions"] if d["id"] == "data-storytelling-finance")
+        self.assertTrue(fin["isRejectedContrast"])
+        self.assertTrue(fin["hasProfileConflict"])
+        self.assertEqual(fin["fitScore"], 0)
+
+    def test_m43_mixed_clause_same_field_rejection_never_leaks_positive_cues_and_keeps_parity(self):
+        cases = [
+            (
+                "positive_and_negative_same_theme_same_field",
+                {"discoveryPrompt": "I like software tools, not coding."},
+                ["coding"],
+                "coding",
+            ),
+            (
+                "multi_negative_clauses_lexicon_order",
+                {"discoveryPrompt": "I hate coding. I also dislike software engineering."},
+                ["software engineering", "coding", "software"],
+                "software engineering",
+            ),
+        ]
+        for label, profile, expected_cues, expected_excerpt in cases:
+            with self.subTest(case=label):
+                m41_res = discover_directions(profile, max_directions=12)
+                m42_res = asyncio.run(
+                    discover_directions_with_providers(profile, max_directions=12)
+                )
+                self.assertEqual(m42_res, m41_res)
+                self.assertEqual(
+                    m42_res["profileInsights"]["rejectedThemes"][0]["matchedCues"],
+                    expected_cues,
+                )
+                # Verify DeterministicUnderstandingProvider excerpt is grounded inside the negative clause
+                snap = snapshot_from_profile(profile)
+                det_prop = asyncio.run(DeterministicUnderstandingProvider().understand(snap))
+                rej_prov = det_prop.proposed_rejections[0].provenance[0]
+                self.assertTrue(verify_provenance_grounding(rej_prov, snap))
+                self.assertEqual(rej_prov.evidence_excerpt.lower(), expected_excerpt)
+                self.assertEqual(rej_prov.matched_evidence, expected_cues)
+
 
 if __name__ == "__main__":
     unittest.main()

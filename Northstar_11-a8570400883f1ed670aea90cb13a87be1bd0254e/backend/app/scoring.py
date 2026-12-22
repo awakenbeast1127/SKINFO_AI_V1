@@ -5,11 +5,17 @@ from typing import Any
 
 from app.discovery_signals import (
     GENERIC_CONTEXT_STOPWORDS,
+    _LEXICON_BY_THEME,
     analyze_profile_language,
     build_adapted_experiment,
     build_rejected_contrast_experiment,
     extract_positive_text_for_overlap,
+    format_rejected_theme_summary,
 )
+
+_CANONICAL_THEMES_BY_NORM: dict[str, str] = {
+    theme.casefold(): theme for theme in _LEXICON_BY_THEME
+}
 
 _BROAD_EXPLORATORY_GOALS = frozenset({"explore possibilities"})
 
@@ -233,11 +239,70 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
         if part
     )
 
+    sorted_rejected_themes = sorted(lang.rejected_themes)
+    rejected_theme_details = [
+        format_rejected_theme_summary(
+            theme_name,
+            scope="field",
+            matched_cues=lang.rejected_cues_by_theme.get(theme_name, ()),
+        )
+        for theme_name in sorted_rejected_themes
+    ][:16]
+
+    rejected_norm_set = {_normalise(theme) for theme in sorted_rejected_themes}
+    profile_conflicts: list[dict[str, Any]] = []
+    seen_conflict_keys: set[tuple[str, str]] = set()
+    for theme_name in sorted(lang.conflicted_written_goal_themes):
+        c_key = ("written_goal_vs_rejection", _normalise(theme_name))
+        if c_key in seen_conflict_keys or len(profile_conflicts) >= 10:
+            continue
+        seen_conflict_keys.add(c_key)
+        profile_conflicts.append(
+            {
+                "conflictId": f"written-goal-conflict:{theme_name.casefold()}",
+                "kind": "written_goal_vs_rejection",
+                "topic": theme_name,
+                "summary": (
+                    f"Written goals referenced {theme_name} while another part of the profile "
+                    "explicitly rejected related concepts."
+                ),
+                "clarificationQuestion": (
+                    f"Your written goals and rejection notes conflict around {theme_name} — "
+                    "would you prefer to avoid it completely or explore a specific angle?"
+                ),
+            }
+        )
+    for exp_topic in explicit_interests:
+        canonical_topic = _CANONICAL_THEMES_BY_NORM.get(_normalise(exp_topic)) or exp_topic
+        exp_key = _normalise(canonical_topic)
+        if exp_key in rejected_norm_set:
+            c_key = ("explicit_interest_vs_rejection", exp_key)
+            if c_key in seen_conflict_keys or len(profile_conflicts) >= 10:
+                continue
+            seen_conflict_keys.add(c_key)
+            profile_conflicts.append(
+                {
+                    "conflictId": f"explicit-interest-conflict:{exp_key}",
+                    "kind": "explicit_interest_vs_rejection",
+                    "topic": canonical_topic,
+                    "summary": (
+                        f"{exp_topic} was selected in your explicit interests while written notes "
+                        "explicitly rejected related concepts."
+                    ),
+                    "clarificationQuestion": (
+                        f"You selected {exp_topic} in your interests while also rejecting related "
+                        "concepts in your notes — should we avoid it or explore a specific angle?"
+                    ),
+                }
+            )
+
     return {
         "interests": explicit_interests,
         "inferred_themes": inferred_themes,
         "inferred_theme_names": [entry["theme"] for entry in inferred_themes],
-        "rejected_themes": sorted(lang.rejected_themes),
+        "rejected_themes": sorted_rejected_themes,
+        "rejected_theme_details": rejected_theme_details,
+        "profile_conflicts": profile_conflicts,
         "conflicted_written_goal_themes": sorted(lang.conflicted_written_goal_themes),
         "discovery_prompt": discovery_prompt,
         "goals": goals,
@@ -254,7 +319,7 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
         "equipment": _normalise(data.get("equipment")),
         "budget": _normalise(data.get("budget")),
         "limitations": str(data.get("limitations") or "").strip(),
-        "_rejected_themes_norm": {_normalise(theme) for theme in lang.rejected_themes},
+        "_rejected_themes_norm": rejected_norm_set,
         "_conflicted_written_goal_themes_norm": {
             _normalise(theme) for theme in lang.conflicted_written_goal_themes
         },
@@ -902,6 +967,8 @@ def score_opportunity_with_provenance(
         "knownSkills": known,
         "skillGaps": gaps,
         "adaptedExperiment": adapted_experiment,
+        "isRejectedContrast": direction_blocked_by_rejection,
+        "hasProfileConflict": bool(conflicted_explicit or conflicted_written_goals),
         "scoringMeta": {
             "profileFitScore": score,
             "earnedAlignmentPoints": earned_alignment,

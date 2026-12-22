@@ -349,10 +349,39 @@ class MissingSignal(BaseModel):
     detail: str = Field(min_length=1, max_length=280)
 
 
+class RejectedThemeSummary(BaseModel):
+    theme: str = Field(min_length=1, max_length=100)
+    scope: Literal["field", "activity"] = "field"
+    matchedCues: list[str] = Field(default_factory=list, max_length=8)
+    note: str = Field(default="", max_length=240)
+
+    @field_validator("matchedCues", mode="before")
+    @classmethod
+    def validate_matched_cues(cls, value: Any) -> list[str]:
+        return _validate_bounded_str_list(
+            value, field_name="matchedCues", max_items=8, max_item_length=80
+        )
+
+
+class ProfileConflictSummary(BaseModel):
+    conflictId: str = Field(min_length=1, max_length=80)
+    kind: Literal[
+        "explicit_interest_vs_rejection",
+        "written_goal_vs_rejection",
+        "positive_vs_negative_notes",
+        "reflection_vs_profile",
+    ]
+    topic: str = Field(min_length=1, max_length=100)
+    summary: str = Field(min_length=1, max_length=280)
+    clarificationQuestion: str = Field(min_length=1, max_length=240)
+
+
 class ProfileInsights(BaseModel):
     explicitInterests: list[str] = Field(default_factory=list, max_length=30)
     inferredThemes: list[ExtractedTheme] = Field(default_factory=list, max_length=12)
     extractedThemes: list[ExtractedTheme] = Field(default_factory=list, max_length=24)
+    rejectedThemes: list[RejectedThemeSummary] = Field(default_factory=list, max_length=16)
+    conflicts: list[ProfileConflictSummary] = Field(default_factory=list, max_length=10)
     activeConstraints: list[ActiveConstraint] = Field(default_factory=list, max_length=8)
     missingSignals: list[MissingSignal] = Field(default_factory=list, max_length=8)
     summaryNote: str = Field(default="", max_length=320)
@@ -418,6 +447,8 @@ class DiscoveryDirection(BaseModel):
     origin: str
     uncertainties: list[str]
     selectionReason: str
+    isRejectedContrast: bool = False
+    hasProfileConflict: bool = False
 
 
 class HealthResponse(BaseModel):

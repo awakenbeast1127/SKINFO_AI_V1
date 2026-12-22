@@ -104,11 +104,28 @@
                 <div class="custom-add">
                   <label for="custom-interest">Add your own interest</label>
                   <div class="custom-add-row">
-                    <input id="custom-interest" type="text" maxlength="40" placeholder="For example: Robotics" autocomplete="off" />
+                    <input id="custom-interest" type="text" maxlength="100" placeholder="For example: Robotics" autocomplete="off" />
                     <button type="button" class="btn btn-secondary" id="add-interest-button">Add</button>
                   </div>
+                  <p class="hint field-feedback" id="custom-interest-feedback" role="status" aria-live="polite" hidden></p>
                 </div>
               </fieldset>
+
+              <div class="field">
+                <label for="discoveryPrompt">In your own words (optional)</label>
+                <p class="hint" id="discovery-prompt-hint">
+                  Describe what excites you, what feels unsure, or anything you know you do not want to pursue.
+                </p>
+                <textarea
+                  id="discoveryPrompt"
+                  name="discoveryPrompt"
+                  rows="3"
+                  maxlength="1000"
+                  placeholder="For example: I enjoy biology and visual storytelling, not coding."
+                  aria-describedby="discovery-prompt-hint discovery-prompt-count"
+                ></textarea>
+                <p class="char-counter" id="discovery-prompt-count" aria-live="polite">0 / 1000</p>
+              </div>
 
               <div class="field">
                 <label for="industries">Which industries or areas would you like to explore?</label>

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import Any, Literal
 
@@ -27,6 +27,7 @@ class ProfileLanguageAnalysis:
     rejected_cues: frozenset[str]
     positive_text_by_field: dict[str, str]
     conflicted_written_goal_themes: frozenset[str] = frozenset()
+    rejected_cues_by_theme: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 _WRITTEN_GOAL_FIELDS: frozenset[str] = frozenset(
@@ -1076,6 +1077,10 @@ def analyze_profile_language(
     negative_by_theme = _extract_cues_from_clauses(all_clauses, target_polarity="negative")
 
     rejected_themes = frozenset(negative_by_theme.keys())
+    rejected_cues_by_theme = {
+        theme_name: tuple(cues[:4])
+        for theme_name, (cues, _) in negative_by_theme.items()
+    }
     rejected_cues = _expand_rejected_lexicon_terms(rejected_themes, negative_by_theme)
     conflicted_written_goal_themes = frozenset(
         theme_name
@@ -1121,6 +1126,7 @@ def analyze_profile_language(
         rejected_cues=rejected_cues,
         positive_text_by_field=positive_text_by_field,
         conflicted_written_goal_themes=conflicted_written_goal_themes,
+        rejected_cues_by_theme=rejected_cues_by_theme,
     )
 
 
@@ -1167,6 +1173,108 @@ def _public_theme_entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def format_rejected_theme_summary(
+    theme: str,
+    *,
+    scope: Literal["field", "activity"] = "field",
+    matched_cues: list[str] | tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Build a bounded public RejectedThemeSummary dict."""
+    clean_theme = str(theme or "").strip()[:100]
+    clean_scope: Literal["field", "activity"] = (
+        "activity" if scope == "activity" else "field"
+    )
+    clean_cues: list[str] = []
+    seen_cues: set[str] = set()
+    for cue in matched_cues:
+        cleaned = str(cue or "").strip()[:80]
+        key = cleaned.casefold()
+        if cleaned and key not in seen_cues and len(clean_cues) < 8:
+            seen_cues.add(key)
+            clean_cues.append(cleaned)
+
+    cue_preview = ", ".join(f"'{c}'" for c in clean_cues[:3])
+    if clean_scope == "activity":
+        note = (
+            f"Noted as an activity dislike ({cue_preview}); does not block the broader field."
+            if cue_preview
+            else "Noted as an activity dislike in your notes; does not block the broader field."
+        )
+    else:
+        note = (
+            f"Excluded from profile fit based on your notes ({cue_preview})."
+            if cue_preview
+            else "Excluded from profile fit based on your written notes."
+        )
+
+    return {
+        "theme": clean_theme,
+        "scope": clean_scope,
+        "matchedCues": clean_cues,
+        "note": note[:240],
+    }
+
+
+def _public_rejected_theme_entry(entry: dict[str, Any]) -> dict[str, Any] | None:
+    theme = str(entry.get("theme") or "").strip()[:100]
+    if not theme:
+        return None
+    scope: Literal["field", "activity"] = (
+        "activity" if entry.get("scope") == "activity" else "field"
+    )
+    cues = list(entry.get("matchedCues") or [])
+    raw_note = str(entry.get("note") or "").strip()
+    if raw_note:
+        clean_cues: list[str] = []
+        seen_cues: set[str] = set()
+        for cue in cues:
+            cleaned = str(cue or "").strip()[:80]
+            key = cleaned.casefold()
+            if cleaned and key not in seen_cues and len(clean_cues) < 8:
+                seen_cues.add(key)
+                clean_cues.append(cleaned)
+        return {
+            "theme": theme,
+            "scope": scope,
+            "matchedCues": clean_cues,
+            "note": raw_note[:240],
+        }
+    return format_rejected_theme_summary(theme, scope=scope, matched_cues=cues)
+
+
+_VALID_CONFLICT_KINDS: frozenset[str] = frozenset(
+    {
+        "explicit_interest_vs_rejection",
+        "written_goal_vs_rejection",
+        "positive_vs_negative_notes",
+        "reflection_vs_profile",
+    }
+)
+
+
+def _public_conflict_entry(entry: dict[str, Any]) -> dict[str, Any] | None:
+    conflict_id = str(entry.get("conflictId") or "").strip()[:80]
+    kind = str(entry.get("kind") or "").strip()
+    topic = str(entry.get("topic") or "").strip()[:100]
+    summary = str(entry.get("summary") or "").strip()[:280]
+    question = str(entry.get("clarificationQuestion") or "").strip()[:240]
+    if (
+        not conflict_id
+        or kind not in _VALID_CONFLICT_KINDS
+        or not topic
+        or not summary
+        or not question
+    ):
+        return None
+    return {
+        "conflictId": conflict_id,
+        "kind": kind,
+        "topic": topic,
+        "summary": summary,
+        "clarificationQuestion": question,
+    }
+
+
 def build_profile_insights(signals: dict[str, Any]) -> dict[str, Any]:
     """Build bounded, typed ProfileInsights separating explicit interests from NL inferences."""
     explicit_interests = list(signals.get("interests") or [])[:30]
@@ -1188,6 +1296,37 @@ def build_profile_insights(signals: dict[str, Any]) -> dict[str, Any]:
         if len(extracted_themes) >= 24:
             break
         extracted_themes.append(inferred)
+
+    rejected_themes: list[dict[str, Any]] = []
+    raw_rejected_entries = signals.get("rejected_theme_details")
+    if isinstance(raw_rejected_entries, list):
+        for entry in raw_rejected_entries:
+            if not isinstance(entry, dict):
+                continue
+            public_entry = _public_rejected_theme_entry(entry)
+            if public_entry is not None and len(rejected_themes) < 16:
+                rejected_themes.append(public_entry)
+    else:
+        for theme_name in (signals.get("rejected_themes") or [])[:16]:
+            cleaned_theme = str(theme_name or "").strip()
+            if cleaned_theme:
+                rejected_themes.append(
+                    format_rejected_theme_summary(cleaned_theme, scope="field")
+                )
+
+    conflicts: list[dict[str, Any]] = []
+    seen_conflict_keys: set[tuple[str, str]] = set()
+    for entry in (signals.get("profile_conflicts") or []):
+        if not isinstance(entry, dict):
+            continue
+        public_conflict = _public_conflict_entry(entry)
+        if public_conflict is None:
+            continue
+        c_key = (public_conflict["kind"], public_conflict["topic"].casefold())
+        if c_key in seen_conflict_keys or len(conflicts) >= 10:
+            continue
+        seen_conflict_keys.add(c_key)
+        conflicts.append(public_conflict)
 
     active_constraints: list[dict[str, Any]] = []
     hours = signals.get("weekly_hours")
@@ -1335,6 +1474,8 @@ def build_profile_insights(signals: dict[str, Any]) -> dict[str, Any]:
         "explicitInterests": explicit_interests,
         "inferredThemes": inferred_themes,
         "extractedThemes": extracted_themes[:24],
+        "rejectedThemes": rejected_themes[:16],
+        "conflicts": conflicts[:10],
         "activeConstraints": active_constraints[:8],
         "missingSignals": missing_signals[:8],
         "summaryNote": summary_note,

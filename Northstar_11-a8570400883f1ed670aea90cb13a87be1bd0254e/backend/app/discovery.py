@@ -342,6 +342,11 @@ def _discover_from_signals(
         provenance_by_id[str(item.get("id", ""))] = provenance
         item["origin"] = "curated_baseline"
         item["uncertainties"] = build_uncertainties(item, signals, provenance=provenance)
+        item["isRejectedContrast"] = bool(provenance.get("rejectedPrimaryTheme"))
+        item["hasProfileConflict"] = bool(
+            provenance.get("conflictedExplicitInterests")
+            or provenance.get("conflictedWrittenGoalThemes")
+        )
         scored.append(item)
 
     selected, diversity_summary = select_diverse_directions(
