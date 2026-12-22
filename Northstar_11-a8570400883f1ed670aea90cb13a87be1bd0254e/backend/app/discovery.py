@@ -17,14 +17,24 @@ from app.schemas import (
     ScoreDimension,
     ScoringMeta,
 )
-from app.scoring import _profile_signals, _score_opportunity
+from app.scoring import (
+    _compute_match_provenance,
+    _profile_signals,
+    _score_opportunity,
+    score_opportunity_with_provenance,
+)
 
 
 def _default_scoring_helpers() -> tuple[Callable[[dict[str, Any]], dict[str, Any]], Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]]:
     return _profile_signals, _score_opportunity
 
 
-def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) -> list[str]:
+def build_uncertainties(
+    scored_item: dict[str, Any],
+    signals: dict[str, Any],
+    *,
+    provenance: dict[str, list[str]] | None = None,
+) -> list[str]:
     """Identify explicit gaps and untested assumptions without equating interest with ability."""
     uncertainties: list[str] = []
     matched_interests = scored_item.get("matchedInterests") or []
@@ -32,6 +42,26 @@ def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) ->
     skill_gaps = scored_item.get("skillGaps") or []
     breakdown = scored_item.get("scoreBreakdown") or {}
     provided_interests = signals.get("interests") or []
+
+    direction_inferred_themes = (
+        (provenance or {}).get("inferredThemes")
+        if provenance is not None
+        else (signals.get("inferred_theme_names") or [])
+    )
+    profile_has_inferred = bool(signals.get("inferred_theme_names"))
+    conflicted_explicit = (provenance or {}).get("conflictedExplicitInterests") or []
+    conflicted_written_goals = (provenance or {}).get("conflictedWrittenGoalThemes") or []
+    rejected_primary = (provenance or {}).get("rejectedPrimaryTheme") or []
+    rejected_norm = {
+        str(theme).strip().casefold()
+        for theme in (signals.get("rejected_themes") or [])
+        if str(theme).strip()
+    }
+    unconflicted_provided_interests = [
+        interest
+        for interest in provided_interests
+        if str(interest).strip().casefold() not in rejected_norm
+    ]
 
     if matched_interests and not known_skills:
         uncertainties.append(
@@ -41,17 +71,48 @@ def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) ->
         uncertainties.append(
             "Self-reported interests and existing skills suggest starting potential, but applying them to this direction remains untested."
         )
+    elif conflicted_explicit:
+        uncertainties.append(
+            f"Conflicting profile signals: {', '.join(conflicted_explicit[:2])} was selected in your interests "
+            "while your written notes explicitly rejected related concepts — clarify your preference before prioritizing this direction."
+        )
+    elif conflicted_written_goals:
+        uncertainties.append(
+            f"Conflicting profile signals: your written goals referenced {conflicted_written_goals[0]} "
+            "while another part of your profile explicitly rejected related concepts — clarify your preference before prioritizing this direction."
+        )
+    elif rejected_primary:
+        uncertainties.append(
+            f"Your written notes explicitly rejected {rejected_primary[0]}, which is central to this direction."
+        )
+    elif unconflicted_provided_interests:
+        uncertainties.append(
+            f"The current curated catalog could not directly match your interest(s) ({', '.join(unconflicted_provided_interests[:2])}), so targeted exploration beyond this baseline may be helpful."
+        )
+    elif direction_inferred_themes:
+        uncertainties.append(
+            "No explicit interest chips were selected; themes inferred from your open-ended wording are exploratory hypotheses, not confirmed interests or proven abilities."
+        )
+    elif profile_has_inferred:
+        uncertainties.append(
+            "This direction did not directly match the exploratory themes inferred from your notes, so relevance to your curiosity is unverified."
+        )
     elif provided_interests:
         uncertainties.append(
-            f"The current curated catalog could not directly match your interest(s) ({', '.join(provided_interests[:2])}), so targeted exploration beyond this baseline may be helpful."
+            f"Your selected interest(s) ({', '.join(provided_interests[:2])}) conflicted with explicit rejections in your written notes, so relevance to your curiosity is unverified."
         )
     else:
         uncertainties.append("No specific interests were provided yet, so relevance to your curiosity is unverified.")
 
-    inferred_themes = signals.get("inferred_theme_names") or []
-    if not matched_interests and inferred_themes:
+    if not matched_interests and not rejected_primary and unconflicted_provided_interests and direction_inferred_themes:
         uncertainties.append(
             "Themes inferred from your open-ended wording are exploratory hypotheses, not confirmed interests or proven abilities."
+        )
+
+    if conflicted_explicit and matched_interests:
+        uncertainties.append(
+            f"Conflicting profile signals: {', '.join(conflicted_explicit[:2])} was selected in your interests "
+            "while your written notes explicitly rejected related concepts — clarify your preference before prioritizing this direction."
         )
 
     if skill_gaps:
@@ -72,7 +133,11 @@ def build_uncertainties(scored_item: dict[str, Any], signals: dict[str, Any]) ->
     return uncertainties
 
 
-def _selection_reason(item: dict[str, Any], *, has_industries_or_activities: bool = True) -> str:
+def _selection_reason(
+    item: dict[str, Any],
+    *,
+    provenance: dict[str, list[str]] | None = None,
+) -> str:
     cluster = str(item.get("domainCluster") or item.get("id") or "general").replace("-", " ")
     matched_interests = item.get("matchedInterests") or []
     matched_goals = item.get("matchedGoals") or []
@@ -83,12 +148,76 @@ def _selection_reason(item: dict[str, Any], *, has_industries_or_activities: boo
         return f"Strong profile alignment in {cluster} ({', '.join(parts)})."
     if matched_interests:
         return f"Matches your interest in {', '.join(matched_interests[:2])} within {cluster}."
-    if matched_goals:
+    if matched_goals and not (
+        (provenance or {}).get("rejectedPrimaryTheme")
+        and not matched_interests
+        and not (provenance or {}).get("inferredThemes")
+        and fit_score == 0
+    ):
         return f"Broadens your options into {cluster} while supporting your goal ({matched_goals[0]})."
     if fit_score > 0:
-        if has_industries_or_activities:
+        prov = provenance or {}
+        ind_act_overlap = prov.get("industryActivityOverlap") or []
+        ind_act_inferred = prov.get("inferredFromIndustriesActivities") or []
+        prompt_inferred = prov.get("inferredFromPrompt") or []
+        goal_inferred = prov.get("inferredFromWrittenGoals") or []
+        prompt_overlap = prov.get("promptOverlap") or []
+        written_goal_overlap = (prov.get("goalOtherOverlap") or []) + (
+            prov.get("writtenGoalOverlap") or []
+        )
+
+        if ind_act_overlap or ind_act_inferred:
+            if ind_act_inferred:
+                return (
+                    f"Broadens your options across {cluster} based on context from your industries or activities "
+                    f"(inferred theme: {', '.join(ind_act_inferred[:2])})."
+                )
             return f"Broadens your options across {cluster} based on context from your industries or activities."
-        return f"Exploratory lead in {cluster} based on inferred cues from your written notes."
+        if prompt_inferred:
+            return (
+                f"Exploratory lead in {cluster} based on inferred theme(s) "
+                f"({', '.join(prompt_inferred[:2])}) from your discovery prompt."
+            )
+        if goal_inferred:
+            return (
+                f"Exploratory lead in {cluster} based on inferred theme(s) "
+                f"({', '.join(goal_inferred[:2])}) from your written goals."
+            )
+        if prompt_overlap:
+            return f"Exploratory lead in {cluster} based on wording from your discovery prompt."
+        if written_goal_overlap:
+            return f"Exploratory lead in {cluster} based on context from your written goals."
+        return f"Broadens your options across {cluster} based on profile context."
+    rejected_primary = (provenance or {}).get("rejectedPrimaryTheme") or []
+    conflicted_explicit = (provenance or {}).get("conflictedExplicitInterests") or []
+    conflicted_written_goals = (provenance or {}).get("conflictedWrittenGoalThemes") or []
+    known_skills = item.get("knownSkills") or []
+    if rejected_primary:
+        skill_suffix = (
+            f", though you have transferable skill overlap ({', '.join(known_skills[:2])})"
+            if known_skills
+            else ""
+        )
+        if conflicted_explicit:
+            return (
+                f"Included only as a baseline contrast in {cluster}; your selected interest "
+                f"({conflicted_explicit[0]}) conflicts with your written notes, which explicitly rejected "
+                f"{rejected_primary[0]}{skill_suffix}."
+            )
+        if conflicted_written_goals:
+            return (
+                f"Included only as a baseline contrast in {cluster}; your written goals conflict with "
+                f"another part of your profile that explicitly rejected {rejected_primary[0]}{skill_suffix}."
+            )
+        return (
+            f"Included only as a baseline contrast in {cluster}; your notes explicitly rejected "
+            f"{rejected_primary[0]}{skill_suffix}."
+        )
+    if known_skills:
+        return (
+            f"Included as an accessible baseline direction in {cluster} with transferable skill overlap "
+            f"({', '.join(known_skills[:2])}), though no interest or goal matched."
+        )
     return f"Included as an accessible baseline direction in {cluster} so options are not narrowed prematurely."
 
 
@@ -103,7 +232,7 @@ def select_diverse_directions(
     scored_items: list[dict[str, Any]],
     max_directions: int,
     *,
-    has_industries_or_activities: bool = True,
+    provenance_by_id: dict[str, dict[str, list[str]]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Select directions using cluster-diverse round-robin without collapsing to a single niche."""
     if max_directions <= 0 or not scored_items:
@@ -115,10 +244,17 @@ def select_diverse_directions(
             "note": "No candidate directions were available.",
         }
 
+    prov_lookup = provenance_by_id or {}
+
+    def _is_primary_rejected(item: dict[str, Any]) -> bool:
+        prov = prov_lookup.get(str(item.get("id", ""))) or {}
+        return bool(prov.get("rejectedPrimaryTheme"))
+
     ranked_pool = sorted(
         scored_items,
         key=lambda x: (
             x.get("fitScore", 0),
+            0 if _is_primary_rejected(x) else 1,
             len(x.get("matchedInterests") or []),
             len(x.get("matchedGoals") or []),
             len(x.get("knownSkills") or []),
@@ -140,7 +276,7 @@ def select_diverse_directions(
             continue
         enriched = dict(item)
         enriched["selectionReason"] = _selection_reason(
-            enriched, has_industries_or_activities=has_industries_or_activities
+            enriched, provenance=prov_lookup.get(str(enriched.get("id", "")))
         )
         selected.append(enriched)
         selected_ids.add(enriched["id"])
@@ -154,7 +290,7 @@ def select_diverse_directions(
             continue
         enriched = dict(item)
         enriched["selectionReason"] = _selection_reason(
-            enriched, has_industries_or_activities=has_industries_or_activities
+            enriched, provenance=prov_lookup.get(str(enriched.get("id", "")))
         )
         selected.append(enriched)
         selected_ids.add(enriched["id"])
@@ -197,19 +333,22 @@ def discover_directions(
     catalog_items = load_catalog_dicts(catalog_path)
 
     scored: list[dict[str, Any]] = []
+    provenance_by_id: dict[str, dict[str, list[str]]] = {}
     for raw_item in catalog_items:
-        item = score_fn(raw_item, signals)
+        if score_fn is _score_opportunity:
+            item, provenance = score_opportunity_with_provenance(raw_item, signals)
+        else:
+            item = score_fn(raw_item, signals)
+            provenance = _compute_match_provenance(raw_item, signals)
+        provenance_by_id[str(item.get("id", ""))] = provenance
         item["origin"] = "curated_baseline"
-        item["uncertainties"] = build_uncertainties(item, signals)
+        item["uncertainties"] = build_uncertainties(item, signals, provenance=provenance)
         scored.append(item)
 
-    has_industries_or_activities = bool(
-        signals.get("industries") or signals.get("activities")
-    )
     selected, diversity_summary = select_diverse_directions(
         scored,
         max_directions,
-        has_industries_or_activities=has_industries_or_activities,
+        provenance_by_id=provenance_by_id,
     )
     profile_insights = build_profile_insights(signals)
 

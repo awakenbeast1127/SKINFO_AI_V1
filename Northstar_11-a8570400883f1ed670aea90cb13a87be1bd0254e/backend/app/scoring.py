@@ -5,8 +5,9 @@ from typing import Any
 
 from app.discovery_signals import (
     GENERIC_CONTEXT_STOPWORDS,
+    analyze_profile_language,
     build_adapted_experiment,
-    extract_inferred_themes,
+    build_rejected_contrast_experiment,
     extract_positive_text_for_overlap,
 )
 
@@ -200,7 +201,7 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
     short_term_goals = str(data.get("shortTermGoals") or "").strip()
     long_term_goals = str(data.get("longTermGoals") or "").strip()
     goals = _dedupe_preserve(_as_list(data.get("goalTypes")) + ([goal_other] if goal_other else []))
-    inferred_themes = extract_inferred_themes(
+    lang = analyze_profile_language(
         explicit_interests=explicit_interests,
         discovery_prompt=discovery_prompt,
         industries=industries,
@@ -209,10 +210,35 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
         long_term_goals=long_term_goals,
         goal_other=goal_other,
     )
+    inferred_themes = lang.inferred_themes
+
+    # Precompute positive, cross-field-filtered token sets once per request to avoid
+    # redundant NLP parsing and prevent rejected concepts from leaking across fields.
+    positive_ind_act = " ".join(
+        part
+        for part in (
+            lang.positive_text_by_field.get("industries", ""),
+            lang.positive_text_by_field.get("activities", ""),
+        )
+        if part
+    )
+    positive_prompt = lang.positive_text_by_field.get("discoveryPrompt", "")
+    positive_goal_other = lang.positive_text_by_field.get("goalOther", "")
+    positive_written_goals = " ".join(
+        part
+        for part in (
+            lang.positive_text_by_field.get("shortTermGoals", ""),
+            lang.positive_text_by_field.get("longTermGoals", ""),
+        )
+        if part
+    )
+
     return {
         "interests": explicit_interests,
         "inferred_themes": inferred_themes,
         "inferred_theme_names": [entry["theme"] for entry in inferred_themes],
+        "rejected_themes": sorted(lang.rejected_themes),
+        "conflicted_written_goal_themes": sorted(lang.conflicted_written_goal_themes),
         "discovery_prompt": discovery_prompt,
         "goals": goals,
         "goal_other": goal_other,
@@ -228,6 +254,30 @@ def _profile_signals(profile: Any) -> dict[str, Any]:
         "equipment": _normalise(data.get("equipment")),
         "budget": _normalise(data.get("budget")),
         "limitations": str(data.get("limitations") or "").strip(),
+        "_rejected_themes_norm": {_normalise(theme) for theme in lang.rejected_themes},
+        "_conflicted_written_goal_themes_norm": {
+            _normalise(theme) for theme in lang.conflicted_written_goal_themes
+        },
+        "_ind_act_stems": (
+            _extract_tokens(positive_ind_act, exclude_filler=True, exclude_generic=True)
+            if positive_ind_act
+            else set()
+        ),
+        "_prompt_stems": (
+            _extract_tokens(positive_prompt, exclude_filler=True, exclude_generic=True)
+            if positive_prompt
+            else set()
+        ),
+        "_goal_other_stems": (
+            _extract_tokens(positive_goal_other, exclude_filler=True, exclude_generic=True)
+            if positive_goal_other
+            else set()
+        ),
+        "_written_goal_stems": (
+            _extract_tokens(positive_written_goals, exclude_filler=True, exclude_generic=True)
+            if positive_written_goals
+            else set()
+        ),
     }
 
 
@@ -267,7 +317,10 @@ def _evaluate_resource_compatibility(signals: dict[str, Any], item: dict[str, An
             score += 2 if requires_computer else 5
             status = "constrained" if requires_computer else "adaptable"
             notes.append("Device constraint: phone-only access limits desktop building, even if your interests match.")
-            next_steps.append("Start with mobile-friendly reading, note-taking, and user interviews while arranging library/campus computer access for hands-on steps.")
+            if requires_computer:
+                next_steps.append("Start with mobile-friendly reading, note-taking, and user interviews while arranging library/campus computer access for hands-on steps.")
+            else:
+                next_steps.append("Start with mobile-friendly notes and peer conversations — no desktop computer is required to test this direction.")
         elif equipment == "none":
             score += 1
             status = "constrained"
@@ -320,63 +373,187 @@ def _evaluate_time_feasibility(signals: dict[str, Any]) -> tuple[dict[str, Any],
     )
 
 
-def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[str, Any]:
-    interest_tags, goal_tags, required = _as_list(item.get("interestTags")), _as_list(item.get("goalTags")), _as_list(item.get("skills"))
-    interests, goals = {_normalise(x) for x in signals["interests"]}, {_normalise(x) for x in signals["goals"]}
-    matched_interests = [x for x in interest_tags if _normalise(x) in interests]
-    matched_goals = [x for x in goal_tags if _normalise(x) in goals]
+def _signal_stem_set(signals: dict[str, Any], cache_key: str, raw_text: str) -> set[str]:
+    cached = signals.get(cache_key)
+    if isinstance(cached, set):
+        return cached
+    positive = extract_positive_text_for_overlap(raw_text)
+    return (
+        _extract_tokens(positive, exclude_filler=True, exclude_generic=True)
+        if positive
+        else set()
+    )
+
+
+def _compute_match_provenance(
+    item: dict[str, Any], signals: dict[str, Any]
+) -> dict[str, list[str]]:
+    """Compute per-direction signal provenance without mutating API response payloads."""
+    interest_tags = _as_list(item.get("interestTags"))
+    goal_tags = _as_list(item.get("goalTags"))
+    interests = {_normalise(x) for x in signals["interests"]}
+    goals = {_normalise(x) for x in signals["goals"]}
+    rejected_norm = signals.get("_rejected_themes_norm")
+    if not isinstance(rejected_norm, set):
+        rejected_norm = {_normalise(t) for t in (signals.get("rejected_themes") or [])}
+    conflicted_written_norm = signals.get("_conflicted_written_goal_themes_norm")
+    if not isinstance(conflicted_written_norm, set):
+        conflicted_written_norm = {
+            _normalise(t) for t in (signals.get("conflicted_written_goal_themes") or [])
+        }
+
+    raw_matched_interests = [x for x in interest_tags if _normalise(x) in interests]
+    conflicted_explicit = [x for x in raw_matched_interests if _normalise(x) in rejected_norm]
+    matched_interests = [x for x in raw_matched_interests if _normalise(x) not in rejected_norm]
+
+    primary_theme = interest_tags[0] if interest_tags else ""
+    primary_theme_rejected = bool(primary_theme and _normalise(primary_theme) in rejected_norm)
+    conflicted_written_goals = (
+        [primary_theme]
+        if primary_theme_rejected and _normalise(primary_theme) in conflicted_written_norm
+        else []
+    )
+    raw_matched_goals = [x for x in goal_tags if _normalise(x) in goals]
+    withheld_goal_tags = raw_matched_goals if primary_theme_rejected else []
 
     inferred_themes = signals.get("inferred_themes") or []
     inferred_by_norm = {_normalise(entry.get("theme")): entry for entry in inferred_themes}
-    matched_inferred_themes = [
-        x for x in interest_tags if _normalise(x) in inferred_by_norm and x not in matched_interests
-    ]
+    matched_inferred_themes = (
+        []
+        if primary_theme_rejected
+        else [
+            x
+            for x in interest_tags
+            if _normalise(x) in inferred_by_norm
+            and _normalise(x) not in rejected_norm
+            and x not in matched_interests
+        ]
+    )
+
+    inferred_from_ind_act: list[str] = []
+    inferred_from_prompt: list[str] = []
+    inferred_from_goals: list[str] = []
+    for theme_name in matched_inferred_themes:
+        entry = inferred_by_norm.get(_normalise(theme_name), {})
+        fields = set(entry.get("_sourceFields") or [])
+        if fields & {"industries", "activities"}:
+            inferred_from_ind_act.append(theme_name)
+        if "discoveryPrompt" in fields:
+            inferred_from_prompt.append(theme_name)
+        if fields & {"goalOther", "shortTermGoals", "longTermGoals"}:
+            inferred_from_goals.append(theme_name)
 
     item_text = f"{item.get('title', '')} {item.get('description', '')} {' '.join(interest_tags)}".casefold()
     item_stems = _extract_tokens(item_text, exclude_filler=True, exclude_generic=True)
 
-    raw_context_text = " ".join(
-        part
-        for part in (
-            signals.get("industries", ""),
-            signals.get("activities", ""),
-            signals.get("discovery_prompt", ""),
-        )
-        if part
+    ind_act_stems = _signal_stem_set(
+        signals,
+        "_ind_act_stems",
+        f"{signals.get('industries', '')} {signals.get('activities', '')}",
     )
-    positive_context_text = extract_positive_text_for_overlap(raw_context_text)
-    context_stems = (
-        _extract_tokens(positive_context_text, exclude_filler=True, exclude_generic=True)
-        if positive_context_text
-        else set()
+    prompt_stems = _signal_stem_set(
+        signals, "_prompt_stems", signals.get("discovery_prompt", "")
     )
-    context_overlap = sorted(item_stems & context_stems)
+    goal_other_stems = _signal_stem_set(
+        signals, "_goal_other_stems", signals.get("goal_other", "")
+    )
+    written_goal_stems = _signal_stem_set(
+        signals,
+        "_written_goal_stems",
+        f"{signals.get('short_term_goals', '')} {signals.get('long_term_goals', '')}",
+    )
 
-    positive_goal_other = extract_positive_text_for_overlap(signals.get("goal_other", ""))
-    goal_other_stems = (
-        _extract_tokens(positive_goal_other, exclude_filler=True, exclude_generic=True)
-        if positive_goal_other
-        else set()
-    )
-    goal_other_overlap = sorted(item_stems & goal_other_stems)
+    return {
+        "inferredThemes": matched_inferred_themes,
+        "inferredFromIndustriesActivities": inferred_from_ind_act,
+        "inferredFromPrompt": inferred_from_prompt,
+        "inferredFromWrittenGoals": inferred_from_goals,
+        "industryActivityOverlap": sorted(item_stems & ind_act_stems),
+        "promptOverlap": sorted(item_stems & prompt_stems),
+        "goalOtherOverlap": sorted(item_stems & goal_other_stems),
+        "writtenGoalOverlap": sorted(item_stems & written_goal_stems),
+        "rejectedPrimaryTheme": [primary_theme] if primary_theme_rejected else [],
+        "conflictedExplicitInterests": conflicted_explicit,
+        "conflictedWrittenGoalThemes": conflicted_written_goals,
+        "withheldGoalTags": withheld_goal_tags,
+    }
 
-    positive_written_goals = extract_positive_text_for_overlap(
-        f"{signals.get('short_term_goals', '')} {signals.get('long_term_goals', '')}"
+
+def score_opportunity_with_provenance(
+    item: dict[str, Any], signals: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, list[str]]]:
+    """Score one direction and return (public_scored_dict, internal_provenance)."""
+    interest_tags, goal_tags, required = _as_list(item.get("interestTags")), _as_list(item.get("goalTags")), _as_list(item.get("skills"))
+    interests, goals = {_normalise(x) for x in signals["interests"]}, {_normalise(x) for x in signals["goals"]}
+    rejected_norm = signals.get("_rejected_themes_norm")
+    if not isinstance(rejected_norm, set):
+        rejected_norm = {_normalise(t) for t in (signals.get("rejected_themes") or [])}
+
+    inferred_themes = signals.get("inferred_themes") or []
+    inferred_by_norm = {_normalise(entry.get("theme")): entry for entry in inferred_themes}
+    provenance = _compute_match_provenance(item, signals)
+
+    conflicted_explicit = provenance["conflictedExplicitInterests"]
+    conflicted_written_goals = provenance["conflictedWrittenGoalThemes"]
+    rejected_primary_theme = provenance["rejectedPrimaryTheme"]
+    withheld_goal_tags = provenance["withheldGoalTags"]
+
+    # When a direction's primary theme is explicitly rejected, neither generic catalog
+    # goal tags, secondary interest tags, inferred themes, nor cross-field token overlap
+    # may restore positive directional alignment. Existing skills remain visible as
+    # transferable abilities without restoring profile fit.
+    direction_blocked_by_rejection = bool(rejected_primary_theme)
+
+    matched_interests = (
+        []
+        if direction_blocked_by_rejection
+        else [
+            x
+            for x in interest_tags
+            if _normalise(x) in interests and _normalise(x) not in rejected_norm
+        ]
     )
-    written_goal_stems = (
-        _extract_tokens(positive_written_goals, exclude_filler=True, exclude_generic=True)
-        if positive_written_goals
-        else set()
+    matched_goals = (
+        []
+        if direction_blocked_by_rejection
+        else [x for x in goal_tags if _normalise(x) in goals]
     )
-    written_goal_overlap = sorted(item_stems & written_goal_stems)
+    matched_inferred_themes = (
+        [] if direction_blocked_by_rejection else provenance["inferredThemes"]
+    )
+
+    context_overlap = (
+        []
+        if direction_blocked_by_rejection
+        else sorted(set(provenance["industryActivityOverlap"]) | set(provenance["promptOverlap"]))
+    )
+    goal_other_overlap = [] if direction_blocked_by_rejection else provenance["goalOtherOverlap"]
+    written_goal_overlap = [] if direction_blocked_by_rejection else provenance["writtenGoalOverlap"]
     goal_text_overlap = sorted(set(goal_other_overlap) | set(written_goal_overlap))
 
     skill_entries = signals.get("meaningful_skill_entries") or []
     known = [x for x in required if _skill_matches_experience(x, skill_entries)]
     gaps = [x for x in required if x not in known]
 
-    # 1. Interest alignment (0-35 when provided; natural-language inferences stay conservatively capped)
-    has_interest_info = bool(interests or inferred_by_norm or context_stems)
+    # 1. Interest alignment (0-35 when provided; profile-level denominator across all candidates)
+    ind_act_stems = _signal_stem_set(
+        signals,
+        "_ind_act_stems",
+        f"{signals.get('industries', '')} {signals.get('activities', '')}",
+    )
+    prompt_stems = _signal_stem_set(
+        signals, "_prompt_stems", signals.get("discovery_prompt", "")
+    )
+    goal_other_stems = _signal_stem_set(
+        signals, "_goal_other_stems", signals.get("goal_other", "")
+    )
+    written_goal_stems = _signal_stem_set(
+        signals,
+        "_written_goal_stems",
+        f"{signals.get('short_term_goals', '')} {signals.get('long_term_goals', '')}",
+    )
+
+    has_interest_info = bool(interests or inferred_by_norm or ind_act_stems or prompt_stems)
     if not has_interest_info:
         interest_score, interest_max, interest_status = 0, 0, "not_provided"
     else:
@@ -406,7 +583,7 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         else:
             interest_status = "not_matched"
 
-    # 2. Goal alignment (0-25 when provided; includes short/long-term goals while limiting broad-goal inflation)
+    # 2. Goal alignment (0-25 when provided; profile-level denominator across all candidates)
     has_goal_info = bool(goals or goal_other_stems or written_goal_stems)
     if not has_goal_info:
         goal_score, goal_max, goal_status = 0, 0, "not_provided"
@@ -416,8 +593,10 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         only_broad_exploratory = bool(matched_goals) and all(
             _normalise(g) in _BROAD_EXPLORATORY_GOALS for g in matched_goals
         )
-        if only_broad_exploratory:
-            goal_score = min(12, 8 + (4 if goal_text_overlap else 0))
+        if direction_blocked_by_rejection:
+            goal_score = 0
+        elif only_broad_exploratory:
+            goal_score = min(10, 6 + (4 if goal_text_overlap else 0))
         elif goal_target > 0 and len(matched_goals) >= goal_target:
             goal_score = 25
         elif matched_goals:
@@ -450,7 +629,27 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     resource_dim, resource_notes, resource_steps = _evaluate_resource_compatibility(signals, item)
     time_dim, time_notes, time_steps = _evaluate_time_feasibility(signals)
 
-    # Profile fit normalization over provided alignment dimensions (requires interests, goals, or specific NL signals)
+    # Profile fit normalization with strict profile-level denominator invariance:
+    # - Denominator depends ONLY on which profile dimensions were provided, keeping scores
+    #   comparable across all candidates for the same profile.
+    # - Existing skill overlap is always reported in knownSkills and scoreBreakdown.skillAlignment,
+    #   but only counts toward profile fitScore when substantive directional relevance exists
+    #   (interest/theme/context match, concrete goal match, or written goal overlap).
+    #   Neither an unrelated interest nor a bare broad exploratory goal ("Explore possibilities")
+    #   can silently turn skill overlap into directional fit.
+    only_broad_exploratory_match = bool(matched_goals) and all(
+        _normalise(g) in _BROAD_EXPLORATORY_GOALS for g in matched_goals
+    )
+    has_substantive_goal_match = goal_score > 0 and not (
+        only_broad_exploratory_match and not goal_text_overlap
+    )
+    has_substantive_directional_relevance = bool(
+        interest_score > 0 or has_substantive_goal_match
+    )
+    skill_withheld_from_fit = bool(
+        skill_score > 0 and not has_substantive_directional_relevance
+    )
+
     alignment_dims = [
         ("interestAlignment", interest_score, interest_max, interest_status != "not_provided"),
         ("goalAlignment", goal_score, goal_max, goal_status != "not_provided"),
@@ -470,13 +669,23 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         included = [d for d in alignment_dims if d[3] and d[2] > 0]
         included_dims = [d[0] for d in included]
         excluded_dims = [d[0] for d in alignment_dims if d not in included]
-        earned_alignment = sum(d[1] for d in included)
         effective_denominator = sum(d[2] for d in included)
-        score = min(100, round((earned_alignment / effective_denominator) * 100)) if effective_denominator > 0 else 0
-        meta_explanation = (
-            f"Profile fit ({score}%) is normalized over {effective_denominator} points from provided alignment dimensions "
-            f"({', '.join(included_dims)}). Resource compatibility and time feasibility are scored separately."
+        earned_alignment = sum(
+            0 if (d[0] == "skillAlignment" and not has_substantive_directional_relevance) else d[1]
+            for d in included
         )
+        score = min(100, round((earned_alignment / effective_denominator) * 100)) if effective_denominator > 0 else 0
+        if skill_withheld_from_fit:
+            meta_explanation = (
+                f"Profile fit ({score}%) uses the profile-level denominator ({effective_denominator} points). "
+                f"Existing skill overlap ({skill_score}/{skill_max}) is shown transparently as transferable ability "
+                "and withheld from profile fit because no interest or concrete goal matched this direction."
+            )
+        else:
+            meta_explanation = (
+                f"Profile fit ({score}%) is normalized over {effective_denominator} points from provided alignment dimensions "
+                f"({', '.join(included_dims)}). Resource compatibility and time feasibility are scored separately."
+            )
 
     strengths = list(matched_interests) + list(matched_goals)
     if known:
@@ -496,26 +705,87 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         strengths.append(f"Relates to your stated goals ({', '.join(goal_text_overlap[:3])})")
 
     title = str(item.get("title") or "This direction").strip()
-    adapted_experiment = build_adapted_experiment(item, signals)
-
-    next_steps: list[str] = []
-    catalog_steps = _as_list(item.get("nextExplorationSteps"))
-    for step in catalog_steps[:2]:
-        if step not in next_steps:
-            next_steps.append(step)
-    if gaps:
-        gap_focus = ", ".join(gaps[:2])
-        next_steps.append(
-            f"Practice {gap_focus} through a small hands-on exercise tied to {title}."
+    if direction_blocked_by_rejection:
+        rejected_theme_label = rejected_primary_theme[0]
+        has_rejection_conflict = bool(conflicted_explicit or conflicted_written_goals)
+        adapted_experiment = build_rejected_contrast_experiment(
+            item,
+            signals,
+            rejected_theme=rejected_theme_label,
+            has_conflict=has_rejection_conflict,
+            known_skills=known,
         )
-    for step in resource_steps + time_steps:
-        if step not in next_steps:
-            next_steps.append(step)
-    if not next_steps:
-        next_steps = ["Talk to someone working in this area and validate whether the day-to-day work interests you."]
+        next_steps: list[str] = []
+        if has_rejection_conflict:
+            next_steps.append(
+                f"Clarify the profile conflict around {rejected_theme_label} (update your interests, "
+                "written goals, or discovery prompt to reflect whether you want to avoid it completely "
+                "or only dislike one aspect)."
+            )
+        else:
+            next_steps.append(
+                f"Treat {title} strictly as a baseline contrast — you do not need to pursue "
+                f"{rejected_theme_label} hands-on."
+            )
+        next_steps.append(
+            f"Compare what feels unappealing about {rejected_theme_label} against the day-to-day work "
+            "of your non-rejected directions to sharpen your personal filter."
+        )
+        if known:
+            next_steps.append(
+                f"Look at how your transferable skills ({', '.join(known[:3])}) could support one of "
+                "your non-rejected directions instead."
+            )
+        elif not has_rejection_conflict:
+            next_steps.append(
+                "Focus your next hands-on experiment on a non-rejected direction that matches your "
+                "curiosity or goals."
+            )
+    else:
+        adapted_experiment = build_adapted_experiment(item, signals)
+
+        next_steps = []
+        catalog_steps = _as_list(item.get("nextExplorationSteps"))
+        for step in catalog_steps[:2]:
+            if step not in next_steps:
+                next_steps.append(step)
+        if gaps:
+            gap_focus = ", ".join(gaps[:2])
+            next_steps.append(
+                f"Practice {gap_focus} through a small hands-on exercise tied to {title}."
+            )
+        for step in resource_steps + time_steps:
+            if step not in next_steps:
+                next_steps.append(step)
+        if not next_steps:
+            next_steps = ["Talk to someone working in this area and validate whether the day-to-day work interests you."]
 
     summary_parts: list[str] = []
-    if matched_interests and known:
+    if direction_blocked_by_rejection:
+        if conflicted_explicit:
+            summary_parts.append(
+                f"{title} shows conflicting profile signals because {', '.join(conflicted_explicit[:2])} "
+                "was selected in your interests while your written notes explicitly rejected related concepts, "
+                "so alignment was withheld."
+            )
+        elif conflicted_written_goals:
+            summary_parts.append(
+                f"{title} shows conflicting profile signals because your written goals referenced "
+                f"{conflicted_written_goals[0]} while another part of your profile explicitly rejected related "
+                "concepts, so alignment was withheld."
+            )
+        elif known:
+            summary_parts.append(
+                f"{title} overlaps with existing transferable skills ({', '.join(known[:2])}), but your "
+                f"written notes explicitly rejected {rejected_primary_theme[0]}, so it is shown only as a "
+                "contrasting baseline."
+            )
+        else:
+            summary_parts.append(
+                f"Your written notes explicitly rejected {rejected_primary_theme[0]}, which is central to "
+                f"{title}, so positive alignment was withheld and it is shown only as a contrasting baseline."
+            )
+    elif matched_interests and known:
         summary_parts.append(
             f"{title} connects your explicit interest in {', '.join(matched_interests[:2])} "
             f"with existing skills ({', '.join(known[:2])})."
@@ -536,8 +806,19 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
             f"{title} shows partial overlap with specific wording in your notes or goals ({overlap_preview})."
         )
     elif matched_goals:
+        if skill_withheld_from_fit and known:
+            summary_parts.append(
+                f"{title} supports your exploratory goal ({matched_goals[0]}) and overlaps with existing skills "
+                f"({', '.join(known[:2])}), though no stated interest or concrete goal matched directly."
+            )
+        else:
+            summary_parts.append(
+                f"{title} supports your goal ({matched_goals[0]}) as a broader exploratory option outside your listed interests."
+            )
+    elif skill_withheld_from_fit and known:
         summary_parts.append(
-            f"{title} supports your goal ({matched_goals[0]}) as a broader exploratory option outside your listed interests."
+            f"{title} overlaps with existing skills ({', '.join(known[:2])}), but shows no direct overlap with your "
+            "stated interests or goals — treat this as a transferable-skill option rather than an interest match."
         )
     elif interests or goals or inferred_by_norm:
         summary_parts.append(
@@ -555,6 +836,21 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
     caveats = [
         "This score is a transparent heuristic across provided alignment dimensions — not a validated prediction or live market-demand measure. Execution feasibility (resources and time) is evaluated separately."
     ]
+    if conflicted_explicit:
+        caveats.append(
+            f"Conflicting profile signals: {', '.join(conflicted_explicit[:2])} appeared in your selected interests "
+            "while your written notes explicitly rejected related concepts, so alignment was scored conservatively."
+        )
+    elif conflicted_written_goals:
+        caveats.append(
+            f"Conflicting profile signals: your written goals referenced {conflicted_written_goals[0]} "
+            "while another part of your profile explicitly rejected related concepts, so alignment was scored conservatively."
+        )
+    elif direction_blocked_by_rejection:
+        caveats.append(
+            f"Your written notes explicitly rejected {rejected_primary_theme[0]}, which is central to this direction, "
+            "so positive alignment was withheld."
+        )
     if matched_inferred_themes and not matched_interests:
         caveats.append(
             "Natural-language themes were inferred conservatively from your wording and should be treated as exploratory cues rather than confirmed preferences."
@@ -580,10 +876,21 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
         interest_detail = "Interests and exploration notes were not provided; excluded from profile-fit denominator."
 
     if has_goal_info:
-        goal_detail = f"Matched {len(matched_goals)} goal tag(s)"
-        if goal_text_overlap:
-            goal_detail += f" plus stated goals ({', '.join(goal_text_overlap[:3])})"
-        goal_detail += "."
+        if direction_blocked_by_rejection and withheld_goal_tags:
+            goal_detail = (
+                f"Withheld generic goal tag alignment ({', '.join(withheld_goal_tags[:3])}) "
+                f"because your written notes explicitly rejected {rejected_primary_theme[0]}."
+            )
+        elif direction_blocked_by_rejection and conflicted_written_goals:
+            goal_detail = (
+                f"Written goal signals conflicted with your explicit rejection of {conflicted_written_goals[0]}, "
+                "so goal alignment was scored conservatively (0)."
+            )
+        else:
+            goal_detail = f"Matched {len(matched_goals)} goal tag(s)"
+            if goal_text_overlap:
+                goal_detail += f" plus stated goals ({', '.join(goal_text_overlap[:3])})"
+            goal_detail += "."
     else:
         goal_detail = "Goals were not provided; excluded from profile-fit denominator."
 
@@ -623,8 +930,18 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
                 "score": skill_score,
                 "max": skill_max,
                 "status": skill_status,
-                "includedInProfileFit": "skillAlignment" in included_dims,
-                "detail": f"Matched {len(known)} of {len(required)} listed skill(s)." if skill_entries else "No existing skills provided yet; excluded from profile-fit denominator.",
+                "includedInProfileFit": (
+                    "skillAlignment" in included_dims and has_substantive_directional_relevance
+                ),
+                "detail": (
+                    f"Matched {len(known)} of {len(required)} listed skill(s); shown as existing ability only and withheld from profile fit because no interest or concrete goal matched."
+                    if skill_withheld_from_fit
+                    else (
+                        f"Matched {len(known)} of {len(required)} listed skill(s)."
+                        if skill_entries
+                        else "No existing skills provided yet; excluded from profile-fit denominator."
+                    )
+                ),
             },
             "resourceCompatibility": resource_dim,
             "timeFeasibility": time_dim,
@@ -636,4 +953,9 @@ def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[st
             "caveat": " ".join(caveats),
         },
     })
-    return result
+    return result, provenance
+
+
+def _score_opportunity(item: dict[str, Any], signals: dict[str, Any]) -> dict[str, Any]:
+    scored, _ = score_opportunity_with_provenance(item, signals)
+    return scored
